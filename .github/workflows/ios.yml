@@ -14,10 +14,11 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 40
     env:
-      PROJECT_BUILD_NUMBER: ${{ github.run_number }}
+      # prepare-ios adds 1. Keep the sequence above the previous TestFlight build (41).
+      PREVIOUS_BUILD_NUMBER: 41
     steps:
       - uses: actions/checkout@v6
         with:
@@ -42,6 +43,7 @@ jobs:
           bash scripts/test-native.sh
       - name: Prepare the iOS app
         run: |
+          export PROJECT_BUILD_NUMBER=$((PREVIOUS_BUILD_NUMBER + GITHUB_RUN_NUMBER - 1))
           npm run ios:sync
           npm run check:ios
       - name: Build iPhone and Watch for devices without signing

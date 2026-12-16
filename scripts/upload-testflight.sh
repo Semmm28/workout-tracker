@@ -60,8 +60,9 @@ watch="$app/Watch/WorkoutWatch.app"
 test -x "$watch/WorkoutWatch"
 codesign --verify --deep --strict "$app"
 codesign --verify --strict "$watch"
-codesign -d --entitlements - "$app" > "$private_dir/phone.plist"
-codesign -d --entitlements - "$watch" > "$private_dir/watch.plist"
+# The default codesign display is human-readable. plistlib needs the XML form.
+codesign --display --entitlements - --xml "$app" > "$private_dir/phone.plist"
+codesign --display --entitlements - --xml "$watch" > "$private_dir/watch.plist"
 python3 - "$private_dir" <<'PY'
 import pathlib, plistlib, sys
 

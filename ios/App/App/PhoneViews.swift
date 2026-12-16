@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import UIKit
 
 enum WorkoutStyle {
     static let background = Color(red: 11/255, green: 11/255, blue: 15/255)
@@ -22,7 +23,6 @@ struct EditRequest: Identifiable {
 struct PhoneRootView: View {
     @StateObject private var store = PhoneStore.shared
     @StateObject private var logging = LogCoordinator()
-    @State private var selectedTab = 0
     @Environment(\.scenePhase) private var phase
     var body: some View {
         Group {
@@ -57,22 +57,7 @@ struct PhoneRootView: View {
         } message: { Text(store.error ?? "") }
     }
     private var tabs: some View {
-        TabView(selection: Binding(get: { selectedTab }, set: { tab in
-            if tab == 2 { logging.open(in: store.data) }
-            else { selectedTab = tab }
-        })) {
-            NavigationStack { WorkoutsScreen(logging: logging) }.tabItem { Label("Workouts", systemImage: "dumbbell") }.tag(0)
-            NavigationStack { RecentScreen(logging: logging) }.tabItem { Label("Recent", systemImage: "clock") }.tag(1)
-            Color.clear.tabItem {
-                Label {
-                    Text("Log set")
-                } icon: {
-                    Image(uiImage: Self.logSymbol).renderingMode(.original)
-                }
-            }.tag(2)
-            NavigationStack { BodyweightScreen() }.tabItem { Label("Gewicht", systemImage: "scalemass") }.tag(3)
-            NavigationStack { PhoneSettingsScreen() }.tabItem { Label("Instellingen", systemImage: "gearshape") }.tag(4)
-        }
+        WorkoutTabs(store: store, logging: logging)
         .sheet(item: $logging.route) { route in
             Group {
                 switch route {
@@ -95,6 +80,61 @@ struct PhoneRootView: View {
                 }.padding().background(WorkoutStyle.surface).accessibilityElement(children: .contain)
             }
         }
+    }
+
+}
+
+// Intercept the action before iOS changes tabs. A SwiftUI selection binding is
+// notified after UIKit has already started switching navigation stacks.
+private struct WorkoutTabs: UIViewControllerRepresentable {
+    let store: PhoneStore
+    let logging: LogCoordinator
+
+    @MainActor final class Coordinator: NSObject, UITabBarControllerDelegate {
+        let store: PhoneStore
+        let logging: LogCoordinator
+        let action = UIViewController()
+
+        init(store: PhoneStore, logging: LogCoordinator) {
+            self.store = store
+            self.logging = logging
+        }
+
+        func tabBarController(_ tabBarController: UITabBarController, shouldSelect viewController: UIViewController) -> Bool {
+            guard viewController === action else { return true }
+            if logging.route == nil { logging.open(in: store.data) }
+            return false
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(store: store, logging: logging) }
+
+    func makeUIViewController(context: Context) -> UITabBarController {
+        let controller = UITabBarController()
+        let action = context.coordinator.action
+        action.tabBarItem = UITabBarItem(title: "Log set", image: Self.logSymbol, selectedImage: Self.logSymbol)
+        controller.delegate = context.coordinator
+        controller.viewControllers = [
+            tab("Workouts", "dumbbell", WorkoutsScreen(logging: logging)),
+            tab("Recent", "clock", RecentScreen(logging: logging)),
+            action,
+            tab("Gewicht", "scalemass", BodyweightScreen()),
+            tab("Instellingen", "gearshape", PhoneSettingsScreen())
+        ]
+        controller.tabBar.tintColor = UIColor(WorkoutStyle.accent)
+        return controller
+    }
+
+    // Each stack observes the same store. Replacing the hosts here resets navigation.
+    func updateUIViewController(_ controller: UITabBarController, context: Context) {}
+
+    private func tab<Screen: View>(_ name: String, _ symbol: String, _ screen: Screen) -> UIViewController {
+        let root = NavigationStack { screen }
+            .environmentObject(store)
+            .tint(WorkoutStyle.accent).preferredColorScheme(.dark)
+        let host = UIHostingController(rootView: root)
+        host.tabBarItem = UITabBarItem(title: name, image: UIImage(systemName: symbol), selectedImage: nil)
+        return host
     }
 
     private static let logSymbol: UIImage = {

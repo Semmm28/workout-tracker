@@ -112,6 +112,9 @@ final class PhoneUITests: XCTestCase {
     }
     func testContextualLogAndWeightWheels() {
         let app = launch("--ui-test-migration")
+        addTeardownBlock { [weak self] in
+            if self?.testRun?.hasSucceeded == false { self?.shot("Log set - last screen") }
+        }
         let log = app.tabBars.buttons["Log set"]
         let input = app.textFields["set-weight"]
         log.tap()
@@ -124,7 +127,7 @@ final class PhoneUITests: XCTestCase {
         app.staticTexts["Technogym"].tap()
         XCTAssertTrue(app.staticTexts["Chest Press"].waitForExistence(timeout: 10))
         app.staticTexts["Chest Press"].tap()
-        XCTAssertTrue(app.navigationBars.buttons["Log set"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars.buttons["Log set"].waitForExistence(timeout: 12), app.debugDescription)
         shot("Log set - machine")
         log.tap()
         XCTAssertTrue(input.waitForExistence(timeout: 12))

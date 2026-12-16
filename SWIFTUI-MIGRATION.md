@@ -29,6 +29,7 @@ Native writes are atomic. Failed imports and failed disk writes leave the previo
 
 ## Verification evidence
 
+- [GitHub Actions run 10](https://github.com/Semmm28/workout-tracker/actions/runs/49893303153) built 0.4.0 (51). All twelve simulator test runs passed. On iPhone SE and iPhone 15 Pro, a list of 30 machines reaches the bottom of the screen and its final row scrolls fully above the tab buttons. The native tab controller accounts for the home indicator.
 - [GitHub Actions run 7](https://github.com/Semmm28/workout-tracker/actions/runs/49858900903) built the iPhone and Watch archive for 0.4.0 (48). All 111 JavaScript tests, three Watch signing tests, native model checks and the iOS configuration check passed.
 - All ten simulator test runs passed across the iPhone SE and iPhone 15 Pro. Both devices exercised contextual set logging and the weight wheels. The compact suite also checked large text, history and migration. The training suite checked preferences, drafts, timers and resuming a plan.
 - Swift model checks cover migration/relaunch, idempotence, backup compatibility, invalid/future files, storage failure, account conflicts, cascade deletion/undo, chart calculations and sparse chart ranges. Existing CloudKit and Watch model checks also pass.

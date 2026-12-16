@@ -31,6 +31,10 @@ report() {
   grep -n -E 'error:|Test Case.*(passed|failed)' build/xcode-ui-tests.log build/xcode-layout-tests.log 2>/dev/null | tail -n 20 || true
 }
 trap report EXIT
+boot_phone() {
+  # Let SpringBoard and its accessibility service finish starting before XCTest attaches.
+  xcrun simctl bootstatus "$1" -b
+}
 xcrun simctl list -j > build/simulators.json
 if [[ "${1:-all}" != inputs-layout && "${1:-all}" != inputs-session ]]; then
 device_id=$(python3 - <<'PY'
@@ -47,12 +51,14 @@ else:
     print(phones[0]["udid"])
 PY
 )
+boot_phone "$device_id"
 xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
   -destination "platform=iOS Simulator,id=$device_id" \
   -derivedDataPath build/DerivedData -resultBundlePath build/PhoneUITests.xcresult \
   "${compact_tests[@]}" \
   -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
   test 2>&1 | tee build/xcode-ui-tests.log
+xcrun simctl shutdown "$device_id"
 fi
 
 # Run the training flow on the reported iPhone form factor.
@@ -64,6 +70,7 @@ phone = next(t for t in d["devicetypes"] if t["name"] == "iPhone 15 Pro")
 print(subprocess.check_output(["xcrun", "simctl", "create", "Workout navigation UI tests", phone["identifier"], runtime["identifier"]], text=True).strip())
 PY
 )
+boot_phone "$layout_device_id"
 xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
   -destination "platform=iOS Simulator,id=$layout_device_id" \
   -derivedDataPath build/DerivedData -resultBundlePath build/PhoneLayoutUITests.xcresult \

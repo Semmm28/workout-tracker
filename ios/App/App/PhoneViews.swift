@@ -61,8 +61,8 @@ struct PhoneRootView: View {
             if tab == 2 { logging.open(in: store.data) }
             else { selectedTab = tab }
         })) {
-            NavigationStack { WorkoutsScreen() }.tabItem { Label("Workouts", systemImage: "dumbbell") }.tag(0)
-            NavigationStack { RecentScreen() }.tabItem { Label("Recent", systemImage: "clock") }.tag(1)
+            NavigationStack { WorkoutsScreen(logging: logging) }.tabItem { Label("Workouts", systemImage: "dumbbell") }.tag(0)
+            NavigationStack { RecentScreen(logging: logging) }.tabItem { Label("Recent", systemImage: "clock") }.tag(1)
             Color.clear.tabItem {
                 Label {
                     Text("Log set")
@@ -73,7 +73,6 @@ struct PhoneRootView: View {
             NavigationStack { BodyweightScreen() }.tabItem { Label("Gewicht", systemImage: "scalemass") }.tag(3)
             NavigationStack { PhoneSettingsScreen() }.tabItem { Label("Instellingen", systemImage: "gearshape") }.tag(4)
         }
-        .environmentObject(logging)
         .sheet(item: $logging.route) { route in
             Group {
                 switch route {
@@ -81,6 +80,7 @@ struct PhoneRootView: View {
                 case .add(let request): WorkoutEditor(request: request)
                 }
             }
+            .environmentObject(store)
             .modifier(LogPresentation())
             .presentationDragIndicator(.visible)
             .tint(WorkoutStyle.accent).preferredColorScheme(.dark)
@@ -106,7 +106,7 @@ struct PhoneRootView: View {
     }()
 }
 
-private final class LogCoordinator: ObservableObject {
+final class LogCoordinator: ObservableObject {
     enum Route: Identifiable {
         case choose, add(EditRequest)
         var id: String {
@@ -158,6 +158,7 @@ struct WorkoutEmptyState: View {
 
 struct BrandScreen: View {
     @EnvironmentObject private var store: PhoneStore
+    let logging: LogCoordinator
     @State private var search = ""
     @State private var editor: EditRequest?
     @State private var deletion: WorkoutRecord?
@@ -169,7 +170,7 @@ struct BrandScreen: View {
                 if search.isEmpty { Button("Merk toevoegen") { editor = EditRequest(kind: "brands") } }
             }
             ForEach(visible) { brand in
-                NavigationLink { MachineScreen(brandID: brand.id) } label: {
+                NavigationLink { MachineScreen(store: store, logging: logging, brandID: brand.id) } label: {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(brand.name).font(.headline)
                         let count = store.data.machinesByBrand[brand.id]?.count ?? 0
@@ -195,7 +196,7 @@ struct BrandScreen: View {
             ToolbarItem(placement: .navigationBarLeading) { EditButton().disabled(!search.isEmpty) }
             ToolbarItem(placement: .navigationBarTrailing) { Button { editor = EditRequest(kind: "brands") } label: { Image(systemName: "plus") }.accessibilityLabel("Merk toevoegen") }
         }
-        .sheet(item: $editor) { WorkoutEditor(request: $0) }
+        .sheet(item: $editor) { WorkoutEditor(request: $0).environmentObject(store) }
         .sheet(item: $deletion) { row in
             ConfirmRemoval(name: row.name, message: "Ook de bijbehorende apparaten en sets worden verwijderd.") {
                 Task { await store.remove(kind: "brands", id: row.id) }
@@ -206,7 +207,10 @@ struct BrandScreen: View {
 }
 
 struct MachineScreen: View {
-    @EnvironmentObject private var store: PhoneStore
+    // A destination can be recreated outside the original environment when the
+    // tab's sheet closes. Keep the same live store throughout the navigation.
+    @ObservedObject var store: PhoneStore
+    let logging: LogCoordinator
     let brandID: String
     @State private var search = ""
     @State private var editor: EditRequest?
@@ -221,7 +225,7 @@ struct MachineScreen: View {
                 if search.isEmpty && brand != nil { Button("Apparaat toevoegen") { editor = EditRequest(kind: "machines", parent: brandID) } }
             }
             ForEach(visible) { machine in
-                NavigationLink { MachineDetailScreen(machineID: machine.id) } label: {
+                NavigationLink { MachineDetailScreen(store: store, logging: logging, machineID: machine.id) } label: {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(machine.name).font(.headline)
                         let count = store.data.setsByMachine[machine.id]?.count ?? 0
@@ -251,7 +255,7 @@ struct MachineScreen: View {
                 Button { editor = EditRequest(kind: "machines", parent: brandID) } label: { Image(systemName: "plus") }.accessibilityLabel("Apparaat toevoegen").disabled(brand == nil)
             } }
         }
-        .sheet(item: $editor) { WorkoutEditor(request: $0) }
+        .sheet(item: $editor) { WorkoutEditor(request: $0).environmentObject(store) }
         .sheet(item: $deletion) { row in
             ConfirmRemoval(name: row.name, message: "Ook de bijbehorende sets worden verwijderd.") {
                 Task { await store.remove(kind: "machines", id: row.id) }
@@ -314,8 +318,8 @@ struct SetSummary: View, Equatable {
 }
 
 struct MachineDetailScreen: View {
-    @EnvironmentObject private var store: PhoneStore
-    @EnvironmentObject private var logging: LogCoordinator
+    @ObservedObject var store: PhoneStore
+    let logging: LogCoordinator
     @State private var owner = UUID()
     let machineID: String
     @State private var editor: EditRequest?
@@ -360,7 +364,7 @@ struct MachineDetailScreen: View {
         .onDisappear {
             if logging.visibleMachine?.owner == owner { logging.visibleMachine = nil }
         }
-        .sheet(item: $editor) { WorkoutEditor(request: $0) }
+        .sheet(item: $editor) { WorkoutEditor(request: $0).environmentObject(store) }
         .scrollContentBackground(.hidden).background(WorkoutStyle.background)
     }
     private func logSet() {
@@ -396,20 +400,21 @@ private struct QuickLogScreen: View {
         .navigationTitle("Set loggen").navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Apparaat of merk")
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Sluit") { dismiss() } } }
-        .sheet(item: $editor) { WorkoutEditor(request: $0) }
+        .sheet(item: $editor) { WorkoutEditor(request: $0).environmentObject(store) }
         .scrollContentBackground(.hidden).background(WorkoutStyle.background)
     }
 }
 
 struct RecentScreen: View {
     @EnvironmentObject private var store: PhoneStore
+    let logging: LogCoordinator
     @State private var expanded = Set<Date>()
     var body: some View {
         List {
             if !store.data.sessions.isEmpty {
                 Section("Trainingen") {
                     ForEach(store.data.sessions) { session in
-                        NavigationLink { TrainingSessionScreen(sessionID: session.id) } label: {
+                        NavigationLink { TrainingSessionScreen(sessionID: session.id).environmentObject(store) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(session.name).font(.headline)
                                 Text("\(store.data.setsBySession[session.id]?.count ?? 0) sets · \(session.status == "active" ? "Hervatten" : "Afgerond")").font(.subheadline).foregroundStyle(.secondary)
@@ -423,7 +428,7 @@ struct RecentScreen: View {
             ForEach(store.data.recentDays) { day in
                 DisclosureGroup(isExpanded: Binding(get: { expanded.contains(day.id) }, set: { if $0 { expanded.insert(day.id) } else { expanded.remove(day.id) } })) {
                     ForEach(day.entries) { row in
-                        NavigationLink { MachineDetailScreen(machineID: row.text("machineId")) } label: {
+                        NavigationLink { MachineDetailScreen(store: store, logging: logging, machineID: row.text("machineId")) } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(store.machineName(row)).font(.headline)
                                 if let machine = store.data.machinesByID[row.text("machineId")] { Text(store.brandName(machine)).font(.caption).foregroundStyle(.secondary) }
@@ -466,7 +471,7 @@ struct BodyweightScreen: View {
                 }
             }
         }.navigationTitle("Gewicht").navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $editor) { WorkoutEditor(request: $0) }
+        .sheet(item: $editor) { WorkoutEditor(request: $0).environmentObject(store) }
         .scrollContentBackground(.hidden).background(WorkoutStyle.background)
     }
 }

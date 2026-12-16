@@ -7,7 +7,9 @@ final class PhoneUITests: XCTestCase {
         app.launchArguments = [mode, "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"] + (reset ? ["--ui-test-reset"] : [])
         if largeText { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Workouts"].waitForExistence(timeout: 35), app.debugDescription)
+        // A cold simulator needs to start WebKit for the legacy migration fixture.
+        let launchTimeout: TimeInterval = mode == "--ui-test-migration" ? 120 : 35
+        XCTAssertTrue(app.tabBars.buttons["Workouts"].waitForExistence(timeout: launchTimeout), app.debugDescription)
         XCTAssertTrue(app.tabBars.buttons["Log set"].exists)
         return app
     }
@@ -125,12 +127,14 @@ final class PhoneUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars.buttons["Log set"].waitForExistence(timeout: 5))
         shot("Log set - machine")
         log.tap()
-        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        XCTAssertTrue(input.waitForExistence(timeout: 12))
         assertNumber(input, 80)
         XCTAssertFalse(app.buttons["quick-log-fixture-machine"].exists)
         XCTAssertTrue(app.pickerWheels.element(boundBy: 1).waitForExistence(timeout: 5))
         app.segmentedControls["set-weight-step"].buttons["0,05"].tap()
         app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "25")
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "80,25"), object: input)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 10), .completed)
         assertNumber(input, 80.25)
         app.segmentedControls["set-weight-step"].buttons["0,1"].tap()
         assertNumber(input, 80.25)

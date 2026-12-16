@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct WorkoutsScreen: View {
+    let logging: LogCoordinator
     @State private var plans = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
@@ -21,7 +22,7 @@ struct WorkoutsScreen: View {
             }
             .padding(3).background(Color.secondary.opacity(0.18), in: Capsule())
             .padding(.horizontal).padding(.vertical, 8)
-            if plans { TrainingPlansScreen() } else { BrandScreen() }
+            if plans { TrainingPlansScreen() } else { BrandScreen(logging: logging) }
         }
         .navigationTitle("Workouts").navigationBarTitleDisplayMode(.inline)
         .background(WorkoutStyle.background)
@@ -58,7 +59,7 @@ struct TrainingPlansScreen: View {
         List {
             ForEach(store.data.sessions.filter { $0.status == "active" }) { session in
                 Section("Training bezig") {
-                    NavigationLink { TrainingSessionScreen(sessionID: session.id) } label: {
+                    NavigationLink { TrainingSessionScreen(sessionID: session.id).environmentObject(store) } label: {
                         Label("Hervat \(session.name)", systemImage: "play.circle.fill")
                     }
                 }
@@ -74,7 +75,7 @@ struct TrainingPlansScreen: View {
                             Button { deletion = plan } label: { Image(systemName: "trash").frame(minWidth: 44, minHeight: 44) }
                                 .buttonStyle(.borderless).tint(.red).accessibilityLabel("Verwijder \(plan.name)")
                         } else {
-                            NavigationLink { TrainingPlanScreen(planID: plan.id) } label: { planLabel(plan) }
+                            NavigationLink { TrainingPlanScreen(planID: plan.id).environmentObject(store) } label: { planLabel(plan) }
                         }
                     }
                     .swipeActions {
@@ -152,7 +153,7 @@ struct TrainingPlanScreen: View {
             TrainingItemEditor(item: item) { changed in try await store.updatePlanItem(planID: planID, item: changed) }
         }
         .navigationDestination(isPresented: Binding(get: { sessionID != nil }, set: { if !$0 { sessionID = nil } })) {
-            if let sessionID { TrainingSessionScreen(sessionID: sessionID) }
+            if let sessionID { TrainingSessionScreen(sessionID: sessionID).environmentObject(store) }
         }
         .scrollContentBackground(.hidden).background(WorkoutStyle.background)
     }

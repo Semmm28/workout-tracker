@@ -8,6 +8,17 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFile(resolve(root, path), 'utf8');
 const config = JSON.parse(await read('capacitor.config.json'));
 const workflows = parse(await read('codemagic.yaml')).workflows;
+const actions = parse(await read('.github/workflows/ios.yml'));
+assert.deepEqual(actions.on.push.branches, ['ios-app']);
+assert.equal(actions.permissions.contents, 'read');
+const release = actions.jobs.testflight;
+assert.equal(release.environment, 'ios-testflight');
+assert.deepEqual(release.needs, ['build', 'simulator']);
+assert.ok(release.if.includes("github.ref == 'refs/heads/ios-app'"));
+assert.ok(release.if.includes("startsWith(github.event.head_commit.message, '[testflight] ')"));
+for (const job of [actions.jobs.build, actions.jobs.simulator]) {
+  assert.ok(!job.environment && !JSON.stringify(job).includes('secrets.'), 'Build and test independently of Apple credentials.');
+}
 const project = await read('ios/App/App.xcodeproj/project.pbxproj');
 const info = await read('ios/App/App/Info.plist');
 const privacy = await read('ios/App/App/PrivacyInfo.xcprivacy');

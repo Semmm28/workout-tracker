@@ -13,7 +13,7 @@ Recent activity      Day > sets           Save
 Tabs: Workouts / Recent / Log set / Bodyweight / Settings
 ```
 
-The centre **Log set** button opens the machine picker. When a machine is visible, the centre and machine buttons open the same set editor directly. The sheet opens from the bottom centre on iOS 18 and later, with a standard presentation on older systems or with Reduce Motion enabled.
+The centre **Log set** button opens the machine picker. When a machine is visible, the centre and machine buttons open the same set editor directly. The sheet opens from the bottom centre and respects Reduce Motion.
 
 Both the set editor and training plans start with the weight from the highest-e1RM set on that machine's last local training day. Once a set is logged today, later sets use its most recent weight. Manual edits take precedence. Adjust whole and fractional kilograms separately or type the weight. The 0.05 and 0.1 kg settings change the wheel intervals while preserving exact values.
 
@@ -37,7 +37,9 @@ Native writes are atomic. Failed imports and failed disk writes leave the previo
 
 ## Release procedure
 
-Run `ios-testflight` on `ios-app`. It repeats the checks, including the added zero-repetition Watch regression, before archiving. Simulator tests use ad-hoc signing so CloudKit entitlements remain present. Distribution uses the existing Apple profiles and uploads the IPA with its Watch companion to App Store Connect. The project-wide Codemagic counter sets the build number; the marketing version is 0.2.0. Verify Apple's processing result after upload. This workflow does not submit an App Store review or assign tester groups.
+GitHub Actions builds the iPhone app and Watch companion on each push to `ios-app`. The device archive and simulator tests run on separate standard macOS runners. The marketing version comes from `package.json`. Build numbers start after the previous TestFlight build (41) and use the workflow run number.
+
+To release, prefix the head commit message of the push to `ios-app` with `[testflight] ` (including a space). Only after both jobs pass, the release job uses the matching archive and Apple cloud signing. The `ios-testflight` environment is limited to this branch. It holds `ASC_ISSUER_ID`, `ASC_KEY_ID` and `ASC_PRIVATE_KEY_B64` as environment secrets. Never commit signing material. The job verifies the bundle identifiers, versions, signatures, Watch companion, CloudKit and push entitlements before uploading. Verify processing and the internal group in App Store Connect. Apple controls automatic group distribution. The workflow does not submit to App Review or change group membership.
 
 Physical iPhone/Watch communication, live multi-device iCloud exchange and the iOS 16 runtime are not tested here. Existing local changes in IOS-SETUP.md belong to the user and are excluded from this release.
 
@@ -47,4 +49,4 @@ The reported slow saves and scrolling exposed history-dependent work on the main
 
 The repository actor now prepares a cached presentation, reuses unchanged decoded records, and publishes one coherent update. Record dates are parsed once and invalidated when their source fields change. Counts, groups, PRs and chart points are read from the prepared presentation. Cloud/Watch payload preparation and backup encoding run on the repository actor. Identical cloud replays and unchanged Watch snapshots avoid unnecessary work and disk writes. Durable writes, conflict resolution and the version-1 backup format remain unchanged.
 
-Regression coverage now includes 5,000 sets across 30 machines: durable save and reopen, repeated cached reads, unchanged cloud replay, cached date mutation, all chart modes, cascade/undo invalidation, and a simulator save/scroll flow. The new native tests and release build must pass in Codemagic before upload; no physical-device timing is claimed.
+Regression coverage includes 5,000 sets across 30 machines, durable save and reopen, repeated cached reads, unchanged cloud replay, cached date mutation, all chart modes, cascade/undo invalidation, and a simulator save/scroll flow. These results describe the test machine.

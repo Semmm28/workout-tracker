@@ -7,6 +7,17 @@ layout_tests=(
   -only-testing:PhoneUITests/PhoneUITests/testTrainingPreferencesPersistAndControlNewSetsAndTimer
   -only-testing:PhoneUITests/PhoneUITests/testTrainingWeightDraftsAndTimer
 )
+if [[ "${1:-all}" = compact ]]; then
+  # The training tests run on the 15 Pro in the other matrix job.
+  compact_tests=(
+    -only-testing:PhoneUITests
+    -skip-testing:PhoneUITests/PhoneUITests/testTrainingPlanSaveResumeAndFinish
+    -skip-testing:PhoneUITests/PhoneUITests/testTrainingPreferencesPersistAndControlNewSetsAndTimer
+    -skip-testing:PhoneUITests/PhoneUITests/testTrainingWeightDraftsAndTimer
+  )
+elif [[ "${1:-all}" = training ]]; then
+  layout_tests+=(-only-testing:PhoneUITests/PhoneUITests/testContextualLogAndWeightWheels)
+fi
 if [[ "${1:-all}" = inputs* ]]; then
   compact_tests=(-only-testing:PhoneUITests/PhoneUITests/testLargeTextLoggingAndNavigation)
   layout_tests=(
@@ -21,6 +32,23 @@ if [ "${1:-all}" = inputs-session ]; then
   )
 fi
 report() {
+  if [ "$?" -ne 0 ]; then
+    python3 - <<'PY'
+import json, pathlib
+for source in (pathlib.Path.home() / "Library/Logs/DiagnosticReports").glob("App-*.ips"):
+    try:
+        crash = json.loads(source.read_text().split("\n", 1)[1])
+        if crash.get("bundleInfo", {}).get("CFBundleIdentifier") != "nl.sem.workouttracker":
+            continue
+        print("App crash", crash.get("exception", {}).get("type"), crash.get("termination", {}).get("reason"))
+        for thread in crash.get("threads", []):
+            if thread.get("triggered"):
+                for frame in thread.get("frames", [])[:20]:
+                    print(frame.get("symbol", "?")[:180])
+    except (ValueError, KeyError, OSError, IndexError):
+        continue
+PY
+  fi
   for bundle in PhoneUITests PhoneLayoutUITests; do
     [ -d "build/$bundle.xcresult" ] || continue
     destination=build/ui-evidence
@@ -36,7 +64,7 @@ boot_phone() {
   xcrun simctl bootstatus "$1" -b
 }
 xcrun simctl list -j > build/simulators.json
-if [[ "${1:-all}" != inputs-layout && "${1:-all}" != inputs-session ]]; then
+if [[ "${1:-all}" != inputs-layout && "${1:-all}" != inputs-session && "${1:-all}" != training ]]; then
 device_id=$(python3 - <<'PY'
 import json, subprocess
 d = json.load(open("build/simulators.json"))
@@ -59,6 +87,7 @@ xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
   -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
   test 2>&1 | tee build/xcode-ui-tests.log
 xcrun simctl shutdown "$device_id"
+if [[ "${1:-all}" = compact ]]; then exit 0; fi
 fi
 
 # Run the training flow on the reported iPhone form factor.

@@ -385,6 +385,12 @@ struct WeightWheels {
     let fraction: String
     let fractions: [String]
 
+    // Expose the next block before reaching the end. Building 2,001 accessibility
+    // rows for every keystroke also slowed down the repetitions sheet above it.
+    var wholeRange: ClosedRange<Int> {
+        0...min(2000, max(200, (kilos / 100 + 2) * 100))
+    }
+
     init(_ text: String, step: Int) {
         let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
         let value = Double(normalized)

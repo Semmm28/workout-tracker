@@ -20,7 +20,7 @@ struct SetWeightField: View {
                     text = WeightWheels(text, step: step).setting(kilos: kg)
                 })) {
                     Text("—").tag(-1)
-                    ForEach(0...2000, id: \.self) { Text(String($0)).tag($0) }
+                    ForEach(selection.wholeRange, id: \.self) { Text(String($0)).tag($0) }
                 }.accessibilityIdentifier(identifier + "-whole").frame(maxWidth: .infinity).clipped()
                 Text(",").font(.title2.bold()).accessibilityHidden(true)
                 Picker("Decimalen in kilogram", selection: Binding(get: { selection.fraction }, set: { digits in
@@ -33,7 +33,7 @@ struct SetWeightField: View {
                 .accessibilityIdentifier(identifier + "-fraction").frame(maxWidth: .infinity).clipped()
             }
             .pickerStyle(.wheel).labelsHidden().monospacedDigit()
-            .frame(height: size.isAccessibilitySize ? 170 : 132).clipped()
+            .frame(height: size.isAccessibilitySize ? 170 : 132).clipped().contentShape(Rectangle())
         }
     }
 

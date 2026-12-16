@@ -13,6 +13,11 @@ struct NativeTrainingTests {
         precondition(WeightWheels("65.125", step: 5).setting(kilos: 66) == "66,125")
         precondition(WeightWheels("60", step: 10).fractions.count == 10)
         precondition(fine.setting(kilos: 2000) == "2000")
+        precondition(blank.wholeRange == 0...200)
+        for kg in [100, 199, 200, 250, 499, 999, 1950, 1999, 2000] {
+            let range = WeightWheels(String(kg), step: 5).wholeRange
+            precondition(range.contains(kg) && range.contains(min(2000, kg + 1)) && range.upperBound <= 2000)
+        }
     }
 
     static func checkStartingWeights(_ initial: PhonePresentation, item: TrainingItem) throws {

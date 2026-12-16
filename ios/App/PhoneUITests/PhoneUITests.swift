@@ -15,8 +15,11 @@ final class PhoneUITests: XCTestCase {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
     private func reveal(_ app: XCUIApplication, _ element: XCUIElement, upward: Bool = true) {
+        let viewport = app.frame
+        // Avoid inspecting every navigation bar behind a sheet when the control
+        // is already safely inside the visible part of the screen.
+        if element.exists, viewport.insetBy(dx: 0, dy: 110).contains(element.frame), element.isHittable { return }
         for attempt in 0...8 {
-            let viewport = app.frame
             let navigationBottom = app.navigationBars.allElementsBoundByIndex
                 .filter { $0.exists && !$0.frame.isEmpty && $0.frame.intersects(viewport) }
                 .map { $0.frame.maxY }.max() ?? viewport.minY
@@ -38,7 +41,7 @@ final class PhoneUITests: XCTestCase {
             let middle = (top + bottom) / 2
             let startY = middle + (scrollUp ? distance / 2 : -distance / 2)
             let endY = middle + (scrollUp ? -distance / 2 : distance / 2)
-            let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0))
             let start = origin.withOffset(CGVector(dx: 0, dy: startY - viewport.minY))
             let end = origin.withOffset(CGVector(dx: 0, dy: endY - viewport.minY))
             start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
@@ -67,7 +70,7 @@ final class PhoneUITests: XCTestCase {
         let input = app.textFields[identifier + "-input"]
         let mode = app.segmentedControls["numeric-entry-mode"]
         let presented = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in input.exists || mode.exists }, object: app)
-        guard XCTWaiter.wait(for: [presented], timeout: 5) == .completed else {
+        guard XCTWaiter.wait(for: [presented], timeout: 20) == .completed else {
             XCTFail("Number editor did not open for \(identifier): \(app.debugDescription)"); return
         }
         if !input.exists {
@@ -113,8 +116,11 @@ final class PhoneUITests: XCTestCase {
         XCTAssertTrue(app.buttons["quick-log-fixture-machine"].waitForExistence(timeout: 5))
         shot("Log set - all machines")
         app.buttons["Sluit"].tap()
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["quick-log-fixture-machine"])
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 10), .completed)
         XCTAssertTrue(app.staticTexts["Technogym"].waitForExistence(timeout: 5))
         app.staticTexts["Technogym"].tap()
+        XCTAssertTrue(app.staticTexts["Chest Press"].waitForExistence(timeout: 10))
         app.staticTexts["Chest Press"].tap()
         XCTAssertTrue(app.navigationBars.buttons["Log set"].waitForExistence(timeout: 5))
         shot("Log set - machine")

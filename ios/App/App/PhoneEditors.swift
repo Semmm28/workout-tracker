@@ -197,8 +197,10 @@ private struct WorkoutNumberSheet: View {
                 ForEach(2...20, id: \.self) { Text((Double($0) / 2).formatted()).tag($0) }
             }.pickerStyle(.wheel)
         } else {
-            Picker(title, selection: Binding(get: { min(kind.wheelRange.upperBound, max(kind.wheelRange.lowerBound, whole)) }, set: { draft = String($0) })) {
-                ForEach(kind.wheelRange, id: \.self) { Text(String($0)).tag($0) }
+            let range = kind.wheelRange
+            let end = min(range.upperBound, (whole / 50 + 2) * 50)
+            Picker(title, selection: Binding(get: { min(end, max(range.lowerBound, whole)) }, set: { draft = String($0) })) {
+                ForEach(range.lowerBound...end, id: \.self) { Text(String($0)).tag($0) }
             }.pickerStyle(.wheel)
         }
     }

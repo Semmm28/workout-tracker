@@ -23,8 +23,6 @@ struct PhoneRootView: View {
     @StateObject private var store = PhoneStore.shared
     @StateObject private var logging = LogCoordinator()
     @State private var selectedTab = 0
-    @Namespace private var logOrigin
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     var body: some View {
         Group {
@@ -76,14 +74,6 @@ struct PhoneRootView: View {
             NavigationStack { PhoneSettingsScreen() }.tabItem { Label("Instellingen", systemImage: "gearshape") }.tag(4)
         }
         .environmentObject(logging)
-        .overlay(alignment: .bottom) {
-            if #available(iOS 18, *), !reduceMotion {
-                // The system owns the tab bar. Keep its central tap target unobstructed.
-                Color.clear.frame(width: 56, height: 50)
-                    .matchedTransitionSource(id: "log-set", in: logOrigin)
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
-        }
         .sheet(item: $logging.route) { route in
             Group {
                 switch route {
@@ -91,7 +81,7 @@ struct PhoneRootView: View {
                 case .add(let request): WorkoutEditor(request: request)
                 }
             }
-            .logTransition(from: logOrigin, reduceMotion: reduceMotion)
+            .modifier(LogPresentation())
             .presentationDragIndicator(.visible)
             .tint(WorkoutStyle.accent).preferredColorScheme(.dark)
         }
@@ -138,11 +128,20 @@ private final class LogCoordinator: ObservableObject {
     }
 }
 
-private extension View {
-    @ViewBuilder func logTransition(from source: Namespace.ID, reduceMotion: Bool) -> some View {
-        if #available(iOS 18, *), !reduceMotion {
-            navigationTransition(.zoom(sourceID: "log-set", in: source))
-        } else { self }
+// Keep the animation inside the modal. The native tab bar owns its own navigation
+// lifecycle and must remain usable immediately after dismissing the picker.
+private struct LogPresentation: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(entered || reduceMotion ? 1 : 0.76, anchor: .bottom)
+            .opacity(entered || reduceMotion ? 1 : 0.45)
+            .onAppear {
+                withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.9)) {
+                    entered = true
+                }
+            }
     }
 }
 

@@ -51,15 +51,16 @@ jobs:
           set -o pipefail
           if ! xcodebuild -project ios/App/App.xcodeproj -scheme App \
             -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO \
-            build > build/device.log 2>&1; then
+            -derivedDataPath build/DerivedData -archivePath build/App.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            archive > build/device.log 2>&1; then
             grep -n -C 3 'error:' build/device.log || tail -n 80 build/device.log
             exit 1
           fi
           tail -n 15 build/device.log
-          app=build/DerivedData/Build/Products/Release-iphoneos/App.app
+          app=build/App.xcarchive/Products/Applications/App.app
           test -f "$app/Watch/WorkoutWatch.app/WorkoutWatch"
-          ditto -c -k --sequesterRsrc --keepParent "$app" build/WorkoutLog-unsigned.zip
+          ditto -c -k --sequesterRsrc --keepParent build/App.xcarchive build/WorkoutLog-unsigned.zip
       - name: Save device build
         if: always()
         uses: actions/upload-artifact@v7
@@ -71,6 +72,10 @@ jobs:
             build/device.log
   simulator:
     runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        screen: [compact, training]
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
@@ -87,14 +92,48 @@ jobs:
           npm ci
           npm run ios:sync
       - name: Run iPhone simulator tests
-        run: bash scripts/test-ios-ui.sh
+        run: bash scripts/test-ios-ui.sh "${{ matrix.screen }}"
       - name: Save simulator evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: Simulator-${{ github.run_number }}
+          name: Simulator-${{ matrix.screen }}-${{ github.run_number }}
           retention-days: 7
           path: |
             build/xcode-*.log
             build/ui-evidence/*.png
             build/ui-layout-evidence/*.png
+  testflight:
+    if: >-
+      github.repository == 'Semmm28/workout-tracker' &&
+      github.ref == 'refs/heads/ios-app' &&
+      github.event_name == 'push' &&
+      startsWith(github.event.head_commit.message, '[testflight] ')
+    needs: [build, simulator]
+    runs-on: macos-26-intel
+    environment: ios-testflight
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: WorkoutLog-${{ github.run_number }}
+          path: build
+      - name: Prepare the tested archive for Apple cloud signing
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          ditto -x -k build/WorkoutLog-unsigned.zip build
+          app=build/App.xcarchive/Products/Applications/App.app
+          for framework in "$app"/Frameworks/*.framework; do
+            codesign -f -s - "$framework"
+          done
+          codesign -f -s - "$app/Watch/WorkoutWatch.app"
+          codesign -f -s - --entitlements ios/App/App/App.Release.entitlements "$app"
+      - name: Sign, verify and upload to App Store Connect
+        env:
+          ASC_PRIVATE_KEY_B64: ${{ secrets.ASC_PRIVATE_KEY_B64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: bash scripts/upload-testflight.sh

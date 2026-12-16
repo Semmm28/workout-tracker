@@ -1,0 +1,70 @@
+name: Workout Log iOS
+
+on:
+  push:
+    branches: [ios-app]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      PROJECT_BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Select Xcode and verify SDKs
+        run: |
+          if [[ -d /Applications/Xcode_26.6.app ]]; then
+            sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk watchos --show-sdk-version
+      - run: npm ci
+      - name: Test JavaScript and native models
+        run: |
+          npm test
+          python3 tests/watch-signing-test.py
+          bash scripts/test-native.sh
+      - name: Prepare the iOS app
+        run: |
+          npm run ios:sync
+          npm run check:ios
+      - name: Build iPhone and Watch for devices without signing
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO \
+            build | tee build/device.log | tail -n 25
+          app=build/DerivedData/Build/Products/Release-iphoneos/App.app
+          test -f "$app/Watch/WorkoutWatch.app/WorkoutWatch"
+          ditto -c -k --sequesterRsrc --keepParent "$app" build/WorkoutLog-unsigned.zip
+      - name: Run iPhone simulator tests
+        run: bash scripts/test-ios-ui.sh
+      - name: Save build and simulator evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: WorkoutLog-${{ github.run_number }}
+          retention-days: 7
+          path: |
+            build/WorkoutLog-unsigned.zip
+            build/device.log
+            build/xcode-*.log
+            build/ui-evidence/*.png
+            build/ui-layout-evidence/*.png

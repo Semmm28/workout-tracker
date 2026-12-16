@@ -144,12 +144,14 @@ test('set modal restores optional RPE without making it required', () => {
   const markup = renderAppMarkup();
   const rpeInput = markup.match(/<input\s+id="set-rpe"[\s\S]*?\/>/)?.[0] || '';
 
-  assert.match(markup, /<label for="set-rpe">RPE<\/label>/);
+  assert.match(markup, /<label for="set-rpe">RPE <span class="meta-text">\(optioneel\)<\/span><\/label>/);
   assert.match(rpeInput, /name="rpe"/);
-  assert.match(rpeInput, /type="number"/);
-  assert.match(rpeInput, /step="0.5"/);
-  assert.match(rpeInput, /min="1"/);
-  assert.match(rpeInput, /max="10"/);
+  assert.match(rpeInput, /type="text"/);
+  assert.match(rpeInput, /inputmode="decimal"/);
+  assert.match(rpeInput, /data-step="0\.5"/);
+  assert.match(rpeInput, /data-quantum="0\.5"/);
+  assert.match(rpeInput, /data-min="1"/);
+  assert.match(rpeInput, /data-max="10"/);
   assert.match(rpeInput, /value="8.5"/);
   assert.doesNotMatch(rpeInput, /\brequired\b/);
 });

@@ -40,6 +40,7 @@ final class PhoneStore: ObservableObject {
                     UserDefaults.standard.removeObject(forKey: "trainingDefaultRepMin")
                     UserDefaults.standard.removeObject(forKey: "trainingDefaultRepMax")
                     UserDefaults.standard.removeObject(forKey: "trainingRestTimerEnabled")
+                    UserDefaults.standard.removeObject(forKey: "weightWheelHundredths")
                 }
             }
             #endif

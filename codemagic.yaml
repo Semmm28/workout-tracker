@@ -77,7 +77,7 @@ workflows:
         script: npm run ios:sync
       - name: Validate iOS configuration
         script: npm run check:ios
-      - name: Test remaining training set entry on iPhone Simulator
+      - name: Test Log set, weight wheels and training drafts on iPhone Simulator
         script: bash scripts/test-ios-ui.sh inputs-session
       - name: Apply uploaded distribution certificate and App Store profile
         script: |

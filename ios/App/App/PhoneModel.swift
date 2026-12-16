@@ -379,7 +379,45 @@ actor PhoneRepository {
     }
 }
 
-struct WorkoutDay: Identifiable, Sendable { let date: Date; let entries: [WorkoutRecord]; var id: Date { date } }
+// A precision change only changes the available ticks, never a recorded or typed value.
+struct WeightWheels {
+    let kilos: Int
+    let fraction: String
+    let fractions: [String]
+
+    init(_ text: String, step: Int) {
+        let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        let value = Double(normalized)
+        if let value, (0...2000).contains(value) {
+            kilos = Int(value)
+            let parts = normalized.split(separator: ".", omittingEmptySubsequences: false)
+            let digits = parts.count == 2 && parts[1].allSatisfy(\.isNumber) ? String(parts[1]) : ""
+            fraction = digits.count < 2 ? String((digits + "00").prefix(2)) : digits
+        } else {
+            kilos = -1
+            fraction = "00"
+        }
+        var choices = stride(from: 0, to: 100, by: step == 10 ? 10 : 5).map { String(format: "%02d", $0) }
+        if !choices.contains(fraction) { choices.append(fraction); choices.sort() }
+        fractions = choices
+    }
+
+    func setting(kilos newKilos: Int? = nil, fraction newFraction: String? = nil) -> String {
+        let kg = newKilos ?? max(0, kilos)
+        guard kg >= 0 else { return "" }
+        let digits = newFraction ?? fraction
+        return kg == 2000 || digits == "00" ? String(kg) : "\(kg),\(digits)"
+    }
+}
+
+struct WorkoutDay: Identifiable, Sendable {
+    let date: Date
+    let entries: [WorkoutRecord]
+    var id: Date { date }
+    var highestE1RM: WorkoutRecord? {
+        entries.max { $0.e1rm == $1.e1rm ? WorkoutMetrics.chronological($0, $1) : $0.e1rm < $1.e1rm }
+    }
+}
 struct WorkoutPoint: Identifiable, Equatable, Sendable { let id: String; let date: Date; let value: Double }
 
 struct WorkoutHistory: Sendable {
@@ -411,6 +449,15 @@ struct PhonePresentation: Sendable {
     var histories: [String: WorkoutHistory] = [:]
     var recentDays: [WorkoutDay] = []
     var bodyweightPoints: [WorkoutPoint] = []
+
+    // Resolve the local day when logging, even if the cached history spans midnight.
+    func setSuggestion(for machineID: String, on date: Date = Date()) -> (weight: Double, last: WorkoutRecord)? {
+        let today = calendar.startOfDay(for: date)
+        guard let day = histories[machineID]?.days.first(where: { $0.date <= today }),
+              let last = day.entries.last, last.date != .distantPast else { return nil }
+        let source = day.date == today ? last : (day.highestE1RM ?? last)
+        return (source.number("weight"), last)
+    }
 
     init(snapshot: PhoneSnapshot = PhoneSnapshot(), generation: Int = 0, previous: PhonePresentation? = nil) {
         self.snapshot = snapshot; self.generation = generation
@@ -486,7 +533,7 @@ enum WorkoutMetrics {
             let chosen: WorkoutRecord?
             if mode == "volumeMax" { chosen = day.entries.max { $0.volume == $1.volume ? $0.date < $1.date : $0.volume < $1.volume } }
             else if let number = Int(mode.replacingOccurrences(of: "set", with: "")), (1...3).contains(number) { chosen = day.entries.count >= number ? day.entries[number - 1] : nil }
-            else { chosen = day.entries.max { $0.e1rm == $1.e1rm ? $0.date < $1.date : $0.e1rm < $1.e1rm } }
+            else { chosen = day.highestE1RM }
             guard let row = chosen else { return nil }
             return WorkoutPoint(id: row.id, date: day.date, value: mode == "volumeMax" ? row.volume : row.e1rm)
         }

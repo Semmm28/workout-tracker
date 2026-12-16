@@ -21,6 +21,10 @@ struct EditRequest: Identifiable {
 
 struct PhoneRootView: View {
     @StateObject private var store = PhoneStore.shared
+    @StateObject private var logging = LogCoordinator()
+    @State private var selectedTab = 0
+    @Namespace private var logOrigin
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     var body: some View {
         Group {
@@ -55,12 +59,41 @@ struct PhoneRootView: View {
         } message: { Text(store.error ?? "") }
     }
     private var tabs: some View {
-        TabView {
-            NavigationStack { WorkoutsScreen() }.tabItem { Label("Workouts", systemImage: "dumbbell") }
-            NavigationStack { RecentScreen() }.tabItem { Label("Recent", systemImage: "clock") }
-            NavigationStack { QuickLogScreen() }.tabItem { Label("Log set", systemImage: "plus.circle.fill") }
-            NavigationStack { BodyweightScreen() }.tabItem { Label("Gewicht", systemImage: "scalemass") }
-            NavigationStack { PhoneSettingsScreen() }.tabItem { Label("Instellingen", systemImage: "gearshape") }
+        TabView(selection: Binding(get: { selectedTab }, set: { tab in
+            if tab == 2 { logging.open(in: store.data) }
+            else { selectedTab = tab }
+        })) {
+            NavigationStack { WorkoutsScreen() }.tabItem { Label("Workouts", systemImage: "dumbbell") }.tag(0)
+            NavigationStack { RecentScreen() }.tabItem { Label("Recent", systemImage: "clock") }.tag(1)
+            Color.clear.tabItem {
+                Label {
+                    Text("Log set")
+                } icon: {
+                    Image(uiImage: Self.logSymbol).renderingMode(.original)
+                }
+            }.tag(2)
+            NavigationStack { BodyweightScreen() }.tabItem { Label("Gewicht", systemImage: "scalemass") }.tag(3)
+            NavigationStack { PhoneSettingsScreen() }.tabItem { Label("Instellingen", systemImage: "gearshape") }.tag(4)
+        }
+        .environmentObject(logging)
+        .overlay(alignment: .bottom) {
+            if #available(iOS 18, *), !reduceMotion {
+                // The system owns the tab bar. Keep its central tap target unobstructed.
+                Color.clear.frame(width: 56, height: 50)
+                    .matchedTransitionSource(id: "log-set", in: logOrigin)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .sheet(item: $logging.route) { route in
+            Group {
+                switch route {
+                case .choose: NavigationStack { QuickLogScreen() }
+                case .add(let request): WorkoutEditor(request: request)
+                }
+            }
+            .logTransition(from: logOrigin, reduceMotion: reduceMotion)
+            .presentationDragIndicator(.visible)
+            .tint(WorkoutStyle.accent).preferredColorScheme(.dark)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let notice = store.notice {
@@ -72,6 +105,44 @@ struct PhoneRootView: View {
                 }.padding().background(WorkoutStyle.surface).accessibilityElement(children: .contain)
             }
         }
+    }
+
+    private static let logSymbol: UIImage = {
+        let palette = UIImage.SymbolConfiguration(paletteColors: [
+            UIColor(white: 0.06, alpha: 1), UIColor(red: 0.62, green: 0.73, blue: 1, alpha: 1)
+        ])
+        let config = UIImage.SymbolConfiguration(pointSize: 26, weight: .bold).applying(palette)
+        return (UIImage(systemName: "plus.circle.fill", withConfiguration: config) ?? UIImage()).withRenderingMode(.alwaysOriginal)
+    }()
+}
+
+private final class LogCoordinator: ObservableObject {
+    enum Route: Identifiable {
+        case choose, add(EditRequest)
+        var id: String {
+            switch self {
+            case .choose: return "choose"
+            case .add(let request): return request.id
+            }
+        }
+    }
+    @Published var route: Route?
+    var visibleMachine: (id: String, owner: UUID)?
+
+    func open(in data: PhonePresentation) {
+        if let id = visibleMachine?.id, data.machinesByID[id] != nil {
+            route = .add(EditRequest(kind: "sets", parent: id))
+        } else {
+            route = .choose
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder func logTransition(from source: Namespace.ID, reduceMotion: Bool) -> some View {
+        if #available(iOS 18, *), !reduceMotion {
+            navigationTransition(.zoom(sourceID: "log-set", in: source))
+        } else { self }
     }
 }
 
@@ -119,15 +190,18 @@ struct BrandScreen: View {
                 Task { await store.reorder(kind: "brands", ids: rows.map(\.id)) }
             }.moveDisabled(!search.isEmpty)
         }
-        .navigationTitle("Workouts").searchable(text: $search, prompt: "Zoek een merk")
+        .navigationTitle("Workouts")
+        .modifier(ExpandableSearch(text: $search, prompt: "Zoek een merk"))
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) { EditButton().disabled(!search.isEmpty) }
             ToolbarItem(placement: .navigationBarTrailing) { Button { editor = EditRequest(kind: "brands") } label: { Image(systemName: "plus") }.accessibilityLabel("Merk toevoegen") }
         }
         .sheet(item: $editor) { WorkoutEditor(request: $0) }
-        .confirmationDialog("Merk verwijderen?", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }), titleVisibility: .visible, presenting: deletion) { row in
-            Button("Verwijder \(row.name)", role: .destructive) { Task { await store.remove(kind: "brands", id: row.id) } }
-        } message: { _ in Text("Ook de bijbehorende apparaten en sets worden verwijderd.") }
+        .sheet(item: $deletion) { row in
+            ConfirmRemoval(name: row.name, message: "Ook de bijbehorende apparaten en sets worden verwijderd.") {
+                Task { await store.remove(kind: "brands", id: row.id) }
+            }
+        }
         .scrollContentBackground(.hidden).background(WorkoutStyle.background)
     }
 }
@@ -171,7 +245,7 @@ struct MachineScreen: View {
             }.moveDisabled(!search.isEmpty)
         }
         .navigationTitle(brand?.name ?? "Merk verwijderd")
-        .searchable(text: $search, prompt: "Zoek een apparaat")
+        .modifier(ExpandableSearch(text: $search, prompt: "Zoek een apparaat"))
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) { HStack {
                 EditButton().disabled(!search.isEmpty)
@@ -179,9 +253,11 @@ struct MachineScreen: View {
             } }
         }
         .sheet(item: $editor) { WorkoutEditor(request: $0) }
-        .confirmationDialog("Apparaat verwijderen?", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }), titleVisibility: .visible, presenting: deletion) { row in
-            Button("Verwijder \(row.name)", role: .destructive) { Task { await store.remove(kind: "machines", id: row.id) } }
-        } message: { _ in Text("Ook de bijbehorende sets worden verwijderd.") }
+        .sheet(item: $deletion) { row in
+            ConfirmRemoval(name: row.name, message: "Ook de bijbehorende sets worden verwijderd.") {
+                Task { await store.remove(kind: "machines", id: row.id) }
+            }
+        }
         .scrollContentBackground(.hidden).background(WorkoutStyle.background)
     }
 }
@@ -240,6 +316,8 @@ struct SetSummary: View, Equatable {
 
 struct MachineDetailScreen: View {
     @EnvironmentObject private var store: PhoneStore
+    @EnvironmentObject private var logging: LogCoordinator
+    @State private var owner = UUID()
     let machineID: String
     @State private var editor: EditRequest?
     private var machine: WorkoutRecord? { store.data.machinesByID[machineID] }
@@ -274,33 +352,51 @@ struct MachineDetailScreen: View {
                     }
                 }
                 if entries.isEmpty { WorkoutEmptyState(title: "Nog geen sets", message: "Log gewicht en herhalingen om je voortgang te volgen.") }
-                Button { editor = EditRequest(kind: "sets", parent: machineID) } label: { Label("Set toevoegen", systemImage: "plus.circle.fill") }
+                Button("Log set", action: logSet)
             } else { WorkoutEmptyState(title: "Apparaat verwijderd", message: "Ga terug om een ander apparaat te kiezen.") }
         }
         .navigationTitle(machine?.name ?? "Trainingshistorie").navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button { editor = EditRequest(kind: "sets", parent: machineID) } label: { Image(systemName: "plus") }.accessibilityLabel("Set toevoegen").disabled(machine == nil) }
+        .toolbar { Button("Log set", action: logSet).disabled(machine == nil) }
+        .onAppear { logging.visibleMachine = (machineID, owner) }
+        .onDisappear {
+            if logging.visibleMachine?.owner == owner { logging.visibleMachine = nil }
+        }
         .sheet(item: $editor) { WorkoutEditor(request: $0) }
         .scrollContentBackground(.hidden).background(WorkoutStyle.background)
     }
+    private func logSet() {
+        logging.route = .add(EditRequest(kind: "sets", parent: machineID))
+    }
 }
 
-struct QuickLogScreen: View {
+private struct QuickLogScreen: View {
     @EnvironmentObject private var store: PhoneStore
+    @Environment(\.dismiss) private var dismiss
     @State private var editor: EditRequest?
     @State private var search = ""
+    private var matches: [WorkoutRecord] {
+        store.machines.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || store.brandName($0).localizedCaseInsensitiveContains(search) }
+    }
     var body: some View {
         List {
-            if store.machines.isEmpty { WorkoutEmptyState(title: "Voeg eerst een apparaat toe", message: "Open Workouts en voeg een merk en apparaat toe.") }
-            ForEach(store.machines.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || store.brandName($0).localizedCaseInsensitiveContains(search) }) { machine in
+            if store.machines.isEmpty {
+                WorkoutEmptyState(title: "Voeg eerst een apparaat toe", message: "Open Workouts en voeg een merk en apparaat toe.")
+            } else if matches.isEmpty {
+                WorkoutEmptyState(title: "Geen passende apparaten", message: "Probeer een andere zoekterm.")
+            }
+            ForEach(matches) { machine in
                 Button { editor = EditRequest(kind: "sets", parent: machine.id) } label: {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(machine.name).font(.headline).foregroundStyle(.primary)
                         Text(store.brandName(machine)).font(.subheadline).foregroundStyle(.secondary)
                         PreviousSetLabel(set: store.data.setsByMachine[machine.id]?.last)
                     }.padding(.vertical, 5)
-                }
+                }.accessibilityIdentifier("quick-log-\(machine.id)")
             }
-        }.navigationTitle("Set loggen").searchable(text: $search, prompt: "Kies een apparaat")
+        }
+        .navigationTitle("Set loggen").navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Apparaat of merk")
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Sluit") { dismiss() } } }
         .sheet(item: $editor) { WorkoutEditor(request: $0) }
         .scrollContentBackground(.hidden).background(WorkoutStyle.background)
     }

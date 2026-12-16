@@ -6,7 +6,7 @@ enum WorkoutNumberKind {
 
     var step: String {
         switch self {
-        case .weight: return "2.5"
+        case .weight: return "0.05"
         case .bodyweight: return "0.1"
         case .rest: return "15"
         case .rpe: return "0.5"
@@ -80,7 +80,7 @@ struct WorkoutNumberField: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.subheadline).foregroundStyle(.secondary)
             HStack(spacing: 8) {
-                stepButton(-1)
+                if kind != .weight { stepButton(-1) }
                 Button { editing = true } label: {
                     Text(text.isEmpty ? (kind == .rpe ? "Niet ingevuld" : "Invullen") : text.replacingOccurrences(of: ".", with: ","))
                         .font(.title3.weight(.semibold)).monospacedDigit()
@@ -91,7 +91,7 @@ struct WorkoutNumberField: View {
                 }
                 .accessibilityLabel(title).accessibilityValue(text.replacingOccurrences(of: ".", with: ","))
                 .accessibilityHint("Tik om aan te passen").accessibilityIdentifier(identifier)
-                stepButton(1)
+                if kind != .weight { stepButton(1) }
             }.buttonStyle(.plain)
         }
         .sheet(isPresented: $editing) { WorkoutNumberSheet(title: title, text: $text, kind: kind, identifier: identifier) }
@@ -129,6 +129,7 @@ private struct WorkoutNumberSheet: View {
     @State private var draft: String
     @State private var typing: Bool
     @FocusState private var inputFocused: Bool
+    @FocusState private var weightFocus: String?
 
     init(title: String, text: Binding<String>, kind: WorkoutNumberKind, identifier: String) {
         self.title = title; _text = text; self.kind = kind; self.identifier = identifier
@@ -147,7 +148,9 @@ private struct WorkoutNumberSheet: View {
                             Text("Typen").tag(true)
                         }.pickerStyle(.segmented).disabled(!kind.fitsWheel(draft)).accessibilityIdentifier("numeric-entry-mode")
                     }
-                    if typing || !kind.fitsWheel(draft) {
+                    if kind == .weight {
+                        SetWeightField(text: $draft, identifier: identifier + "-input", focus: $weightFocus)
+                    } else if typing || !kind.fitsWheel(draft) {
                         TextField(title, text: $draft).keyboardType(kind.keyboard).focused($inputFocused)
                             .font(.title2).monospacedDigit().frame(minHeight: 56)
                             .textFieldStyle(.roundedBorder).accessibilityLabel(title).accessibilityIdentifier(identifier + "-input")
@@ -172,7 +175,7 @@ private struct WorkoutNumberSheet: View {
                     Button("Gereed", action: confirm)
                         .disabled(!kind.valid(draft)).accessibilityIdentifier("numeric-done")
                 }
-                ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Sluit toetsenbord") { inputFocused = false } }
+                ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Sluit toetsenbord") { inputFocused = false; weightFocus = nil } }
             }
         }
         .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
@@ -228,6 +231,7 @@ struct WorkoutEditor: View {
     @State private var saving = false
     @State private var error: String?
     @State private var seededWeight = false
+    @State private var saved = false
     @FocusState private var focused: String?
 
     init(request: EditRequest) {
@@ -235,7 +239,7 @@ struct WorkoutEditor: View {
         // An editor owns its draft once; incoming sync must not overwrite typing.
         let row = request.record
         _name = State(initialValue: row.name); _note = State(initialValue: row.text("note"))
-        _weight = State(initialValue: row.fields["weight"]?.number.map { String($0) } ?? "")
+        _weight = State(initialValue: row.fields["weight"]?.number.map { String($0).replacingOccurrences(of: ".", with: ",") } ?? "")
         _reps = State(initialValue: row.fields["reps"]?.number.map { WorkoutStyle.value($0) } ?? "")
         _rpe = State(initialValue: row.fields["rpe"]?.number.map { String($0) } ?? "")
         _notes = State(initialValue: row.text("notes"))
@@ -267,12 +271,26 @@ struct WorkoutEditor: View {
             Form {
                 if isEntity { entityFields } else { numberFields }
                 if let error { Section { Text(error).foregroundStyle(.red).accessibilityIdentifier("editor-error") } }
-                Section { Button { Task { await save() } } label: { HStack { Spacer(); if saving { ProgressView() }; Text("Bewaar"); Spacer() } }.disabled(!valid || saving).accessibilityIdentifier("save-bottom") }
+                Section {
+                    Button { Task { await save() } } label: {
+                        if request.kind == "sets" {
+                            SaveSetLabel(title: "Bewaar set", saving: saving, saved: saved)
+                        } else {
+                            HStack { Spacer(); if saving { ProgressView() }; Text("Bewaar"); Spacer() }
+                        }
+                    }.disabled(!valid || saving).accessibilityIdentifier("save-bottom")
+                }
             }
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Annuleer") { dismiss() }.disabled(saving) }
-                ToolbarItem(placement: .confirmationAction) { Button("Bewaar") { Task { await save() } }.disabled(!valid || saving).accessibilityIdentifier("save-top") }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button { Task { await save() } } label: {
+                        if saved { Image(systemName: "checkmark").accessibilityLabel("Bewaard") }
+                        else if saving { ProgressView() }
+                        else { Text("Bewaar") }
+                    }.disabled(!valid || saving).accessibilityIdentifier("save-top")
+                }
                 ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Gereed") { focused = nil } }
             }
             .interactiveDismissDisabled(saving)
@@ -282,8 +300,8 @@ struct WorkoutEditor: View {
             guard !seededWeight else { return }
             seededWeight = true
             if !request.existing, request.kind == "sets", weight.isEmpty,
-               let last = store.data.setsByMachine[request.record.text("machineId")]?.last {
-                weight = String(last.number("weight"))
+               let suggestion = store.data.setSuggestion(for: request.record.text("machineId"), on: date) {
+                weight = String(suggestion.weight).replacingOccurrences(of: ".", with: ",")
             }
         }
         .tint(WorkoutStyle.accent).preferredColorScheme(.dark)
@@ -303,10 +321,18 @@ struct WorkoutEditor: View {
             }
         }
         Section {
-            WorkoutNumberField(title: "Gewicht (kg)", text: $weight, kind: request.kind == "bodyweights" ? .bodyweight : .weight, identifier: "set-weight")
             if request.kind == "sets" {
+                SetWeightField(text: $weight, identifier: "set-weight", focus: $focused)
                 WorkoutNumberField(title: "Herhalingen", text: $reps, kind: .repetitions, identifier: "set-reps")
-            } else { DatePicker("Datum", selection: $date, displayedComponents: .date) }
+                if let kg = decimal(weight), let count = decimal(reps), kg >= 0, count >= 0 {
+                    let entry = WorkoutRecord(["weight": .number(kg), "reps": .number(count)])
+                    LabeledContent("Geschatte 1RM", value: "\(WorkoutStyle.value(entry.e1rm)) kg")
+                        .monospacedDigit()
+                }
+            } else {
+                WorkoutNumberField(title: "Gewicht (kg)", text: $weight, kind: .bodyweight, identifier: "set-weight")
+                DatePicker("Datum", selection: $date, displayedComponents: .date)
+            }
         }
         if request.kind == "sets" {
             Section {
@@ -337,7 +363,14 @@ struct WorkoutEditor: View {
                 row.fields["notes"] = .string(notes.trimmingCharacters(in: .whitespacesAndNewlines))
             }
         }
-        do { try await store.save(kind: request.kind, row: row, existing: request.existing); dismiss() }
+        do {
+            try await store.save(kind: request.kind, row: row, existing: request.existing)
+            if request.kind == "sets" {
+                saved = true
+                try? await Task.sleep(nanoseconds: 360_000_000)
+            }
+            dismiss()
+        }
         catch { self.error = (error as? PhoneDataError)?.localizedDescription ?? PhoneDataError.storage.localizedDescription }
     }
 }

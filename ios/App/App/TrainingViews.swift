@@ -2,16 +2,40 @@ import SwiftUI
 
 struct WorkoutsScreen: View {
     @State private var plans = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Weergave", selection: $plans) {
-                Text("Apparaten").tag(false)
-                Text("Schema’s").tag(true)
-            }.pickerStyle(.segmented).padding(.horizontal).padding(.vertical, 8)
+            HStack(spacing: 0) {
+                sectionButton("Apparaten", isPlans: false)
+                sectionButton("Schema’s", isPlans: true)
+            }
+            .background {
+                GeometryReader { proxy in
+                    let half = proxy.size.width / 2
+                    Capsule().fill(Color(white: 0.35))
+                        .padding(.leading, plans ? half : 0)
+                        .animation(glide(delay: plans ? 0.06 : 0), value: plans)
+                        .padding(.trailing, plans ? 0 : half)
+                        .animation(glide(delay: plans ? 0 : 0.06), value: plans)
+                }
+            }
+            .padding(3).background(Color.secondary.opacity(0.18), in: Capsule())
+            .padding(.horizontal).padding(.vertical, 8)
             if plans { TrainingPlansScreen() } else { BrandScreen() }
         }
         .navigationTitle("Workouts").navigationBarTitleDisplayMode(.inline)
         .background(WorkoutStyle.background)
+    }
+    private func glide(delay: Double) -> Animation? {
+        reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.87).delay(delay)
+    }
+    private func sectionButton(_ label: String, isPlans: Bool) -> some View {
+        Button { plans = isPlans } label: {
+            Text(label).font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(plans == isPlans ? .isSelected : [])
     }
 }
 
@@ -368,16 +392,17 @@ struct TrainingSessionScreen: View {
                     Section {
                         TrainingItemHeading(item: item)
                         Text("Doel: \(item.target) herhalingen per set").font(.subheadline).foregroundStyle(.secondary)
+                        let suggestion = store.data.setSuggestion(for: item.machineId)
                         ForEach(Array((item.sets ?? []).enumerated()), id: \.element.id) { index, set in
                             TrainingSetRow(sessionID: sessionID, itemID: item.id, set: set, number: index + 1,
-                                           saved: store.data.setsByID[set.id], previous: store.data.setsByMachine[item.machineId]?.last,
+                                           saved: store.data.setsByID[set.id], suggestion: suggestion,
                                            available: store.data.machinesByID[item.machineId] != nil,
                                            draft: Binding(get: { drafts[set.id] ?? TrainingSetDraft() }, set: { drafts[set.id] = $0 }))
                         }
                         Button {
                             var next = session
                             if let index = next.items.firstIndex(where: { $0.id == item.id }), (item.sets?.count ?? 0) < 50 {
-                                let added = item.newSet(history: store.data.setsByMachine[item.machineId] ?? [])
+                                let added = item.newSet(using: store.data)
                                 next.items[index].sets?.append(added); next.items[index].setCount = next.items[index].sets?.count ?? 1
                                 save(next)
                             }
@@ -448,14 +473,14 @@ private struct TrainingSetRow: View {
     let set: TrainingSet
     let number: Int
     let saved: WorkoutRecord?
-    let previous: WorkoutRecord?
+    let suggestion: (weight: Double, last: WorkoutRecord)?
     let available: Bool
     @Binding var draft: TrainingSetDraft
     @State private var busy = false
     private var weight: String {
-        // Session-owned drafts survive row recycling; only untouched fields follow the latest saved weight.
+        // Session-owned drafts survive row recycling; only untouched fields follow the suggestion.
         if let weight = draft.weight { return weight }
-        let initial = saved?.number("weight") ?? previous?.number("weight") ?? (set.previousWeight != nil || set.weight != 0 ? set.weight : nil)
+        let initial = saved?.number("weight") ?? suggestion?.weight ?? (set.previousWeight != nil || set.weight != 0 ? set.weight : nil)
         return initial.map { String($0) } ?? ""
     }
     private var reps: String { draft.reps ?? String(set.reps) }
@@ -464,7 +489,7 @@ private struct TrainingSetRow: View {
             HStack {
                 Text("Set \(number)").font(.subheadline.weight(.semibold))
                 Spacer()
-                if saved == nil, let previous {
+                if saved == nil, let previous = suggestion?.last {
                     Text("Vorige: \(WorkoutStyle.value(previous.number("weight"))) kg × \(WorkoutStyle.value(previous.number("reps")))")
                         .font(.caption).foregroundStyle(.secondary)
                 } else if let old = set.previousWeight, let count = set.previousReps {
@@ -484,8 +509,8 @@ private struct TrainingSetRow: View {
                 WorkoutNumberField(title: "Herhalingen", text: Binding(get: { reps }, set: { draft.reps = $0 }), kind: .repTarget, identifier: "training-reps-\(number)")
                     .disabled(busy || !available)
                 Button { submit(undo: false) } label: {
-                    Label("Set \(number) opslaan", systemImage: "checkmark.circle").frame(maxWidth: .infinity, minHeight: 44)
-                }.accessibilityIdentifier("training-save-\(number)").disabled(busy || !available)
+                    SaveSetLabel(title: "Set \(number) opslaan", saving: busy, saved: false)
+                }.buttonStyle(.plain).accessibilityIdentifier("training-save-\(number)").disabled(busy || !available)
             }
         }.padding(.vertical, 4)
     }

@@ -9,9 +9,13 @@ Workouts             Machine              Log set
 Search brands        Machine note         Weight | Repetitions
 Brand > machines     Progress chart       Date/time, RPE, notes
 Recent activity      Day > sets           Save
-                     Add set
+                     Log set
 Tabs: Workouts / Recent / Log set / Bodyweight / Settings
 ```
+
+The centre **Log set** button opens the machine picker. When a machine is visible, the centre and machine buttons open the same set editor directly. The sheet opens from the bottom centre on iOS 18 and later, with a standard presentation on older systems or with Reduce Motion enabled.
+
+Both the set editor and training plans start with the weight from the highest-e1RM set on that machine's last local training day. Once a set is logged today, later sets use its most recent weight. Manual edits take precedence. Adjust whole and fractional kilograms separately or type the weight. The 0.05 and 0.1 kg settings change the wheel intervals while preserving exact values.
 
 ## Preserved behavior
 

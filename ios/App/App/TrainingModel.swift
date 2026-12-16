@@ -27,16 +27,17 @@ struct TrainingItem: Codable, Equatable, Identifiable, Sendable {
             self.repMin = repMin; self.repMax = repMax
         }
     }
-    func newSet(history: [WorkoutRecord]) -> TrainingSet {
-        let last = history.filter { $0.text("machineId") == machineId }.max(by: WorkoutMetrics.chronological)
+    func newSet(using data: PhonePresentation) -> TrainingSet {
+        let suggestion = data.setSuggestion(for: machineId)
+        let last = suggestion?.last
         let historicalReps = last.flatMap { Int(exactly: $0.number("reps")) }
         let previousReps = historicalReps.flatMap { (0...1000).contains($0) ? $0 : nil }
-        return TrainingSet(weight: last?.number("weight") ?? 0, reps: previousReps.map { max(1, $0) } ?? repMin,
+        return TrainingSet(weight: suggestion?.weight ?? 0, reps: previousReps.map { max(1, $0) } ?? repMin,
                            previousWeight: last?.number("weight"), previousReps: previousReps)
     }
-    func prepared(history: [WorkoutRecord]) -> TrainingItem {
+    func prepared(using data: PhonePresentation) -> TrainingItem {
         var result = self
-        let suggestion = newSet(history: history)
+        let suggestion = newSet(using: data)
         result.sets = (0..<setCount).map { _ in var next = suggestion; next.id = "training-set-" + UUID().uuidString; return next }
         return result
     }
@@ -95,7 +96,7 @@ struct TrainingDocument: Codable, Equatable, Identifiable, Sendable {
             guard let machine = data.machinesByID[item.machineId] else { throw PhoneDataError.missingTrainingMachine }
             var next = item
             next.machineName = machine.name; next.brandName = data.brandsByID[machine.text("brandId")]?.name ?? item.brandName
-            return next.prepared(history: data.setsByMachine[item.machineId] ?? [])
+            return next.prepared(using: data)
         }
         return result
     }
@@ -106,7 +107,7 @@ struct TrainingDocument: Codable, Equatable, Identifiable, Sendable {
         guard remaining > 0 else { throw PhoneDataError.trainingFinished }
         var next = TrainingItem(machine: machine, brand: brand)
         next.setCount = remaining; next.repMin = items[index].repMin; next.repMax = items[index].repMax; next.restSeconds = items[index].restSeconds
-        next = next.prepared(history: data.setsByMachine[machine.id] ?? [])
+        next = next.prepared(using: data)
         if done.isEmpty { items[index] = next }
         else { items[index].sets = done; items[index].setCount = done.count; items.insert(next, at: index + 1) }
         restUntil = nil

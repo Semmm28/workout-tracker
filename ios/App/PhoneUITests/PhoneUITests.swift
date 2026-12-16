@@ -8,6 +8,7 @@ final class PhoneUITests: XCTestCase {
         if largeText { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["Workouts"].waitForExistence(timeout: 35), app.debugDescription)
+        XCTAssertTrue(app.tabBars.buttons["Log set"].exists)
         return app
     }
     private func shot(_ name: String) {
@@ -43,13 +44,26 @@ final class PhoneUITests: XCTestCase {
             start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
     }
-    private func number(_ app: XCUIApplication, _ identifier: String, _ value: String, edgeTap: Bool = false) {
+    private func enterWeight(_ app: XCUIApplication, _ value: String) {
+        let input = app.textFields["set-weight"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        reveal(app, input)
+        input.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let current = input.value as? String ?? ""
+        if !current.isEmpty, current != input.placeholderValue {
+            input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+        }
+        input.typeText(value)
+        let entered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: input)
+        XCTAssertEqual(XCTWaiter.wait(for: [entered], timeout: 5), .completed, input.debugDescription)
+        let done = app.buttons["Gereed"]
+        if done.exists && done.isHittable { done.tap() }
+    }
+
+    private func number(_ app: XCUIApplication, _ identifier: String, _ value: String) {
         let button = app.buttons[identifier]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
-        if edgeTap {
-            // Use only when the whole value button is visible, to verify its empty edge.
-            button.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
-        } else { button.tap() }
+        button.tap()
         let input = app.textFields[identifier + "-input"]
         let mode = app.segmentedControls["numeric-entry-mode"]
         let presented = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in input.exists || mode.exists }, object: app)
@@ -60,7 +74,8 @@ final class PhoneUITests: XCTestCase {
             XCTAssertTrue(mode.buttons["Typen"].isHittable)
             mode.buttons["Typen"].tap()
         }
-        XCTAssertTrue(input.waitForExistence(timeout: 5)); input.tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         let displayed = input.value as? String ?? ""
         let old = displayed == input.placeholderValue ? "" : displayed
         if !old.isEmpty { input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count)) }
@@ -90,6 +105,40 @@ final class PhoneUITests: XCTestCase {
     private func assertNumber(_ element: XCUIElement, _ expected: Double) {
         XCTAssertEqual(Double((element.value as? String ?? "").replacingOccurrences(of: ",", with: ".")), expected)
     }
+    func testContextualLogAndWeightWheels() {
+        let app = launch("--ui-test-migration")
+        let log = app.tabBars.buttons["Log set"]
+        let input = app.textFields["set-weight"]
+        log.tap()
+        XCTAssertTrue(app.buttons["quick-log-fixture-machine"].waitForExistence(timeout: 5))
+        shot("Log set - all machines")
+        app.buttons["Sluit"].tap()
+        XCTAssertTrue(app.staticTexts["Technogym"].waitForExistence(timeout: 5))
+        app.staticTexts["Technogym"].tap()
+        app.staticTexts["Chest Press"].tap()
+        XCTAssertTrue(app.navigationBars.buttons["Log set"].waitForExistence(timeout: 5))
+        shot("Log set - machine")
+        log.tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        assertNumber(input, 80)
+        XCTAssertFalse(app.buttons["quick-log-fixture-machine"].exists)
+        XCTAssertTrue(app.pickerWheels.element(boundBy: 1).waitForExistence(timeout: 5))
+        app.segmentedControls["set-weight-step"].buttons["0,05"].tap()
+        app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "25")
+        assertNumber(input, 80.25)
+        app.segmentedControls["set-weight-step"].buttons["0,1"].tap()
+        assertNumber(input, 80.25)
+        shot("Log set - decimal wheels")
+        app.buttons["Annuleer"].tap()
+        XCTAssertTrue(app.navigationBars["Chest Press"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Log set"].tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        assertNumber(input, 80)
+        app.buttons["Annuleer"].tap()
+        app.tabBars.buttons["Recent"].tap()
+        log.tap()
+        XCTAssertTrue(app.buttons["quick-log-fixture-machine"].waitForExistence(timeout: 5))
+    }
     func testTrainingPlanSaveResumeAndFinish() {
         let app = launch("--ui-test-migration")
         XCTAssertTrue(app.navigationBars["Workouts"].staticTexts["Workouts"].isHittable)
@@ -97,7 +146,7 @@ final class PhoneUITests: XCTestCase {
         app.staticTexts["Technogym"].tap()
         XCTAssertTrue(app.staticTexts["Vorige set: 80 kg × 8"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.segmentedControls.buttons["Schema’s"].tap()
+        app.buttons["Schema’s"].tap()
         XCTAssertTrue(app.navigationBars["Workouts"].staticTexts["Workouts"].isHittable)
         XCTAssertTrue(app.buttons["edit-plans"].exists)
         XCTAssertTrue(app.buttons["new-plan"].isHittable)
@@ -124,7 +173,7 @@ final class PhoneUITests: XCTestCase {
         app.terminate()
         app.launchArguments.removeAll { $0 == "--ui-test-reset" }; app.launch()
         XCTAssertTrue(app.tabBars.buttons["Workouts"].waitForExistence(timeout: 20))
-        app.segmentedControls.buttons["Schema’s"].tap()
+        app.buttons["Schema’s"].tap()
         app.buttons["Hervat Bovenlichaam A"].tap()
         XCTAssertTrue(app.buttons["Set 1 ongedaan maken"].waitForExistence(timeout: 5))
         app.swipeUp()
@@ -162,7 +211,7 @@ final class PhoneUITests: XCTestCase {
         XCTAssertEqual(app.buttons["default-rep-max"].value as? String, "9")
         XCTAssertEqual(timer.value as? String, "0")
         app.tabBars.buttons["Workouts"].tap()
-        app.segmentedControls.buttons["Schema’s"].tap()
+        app.buttons["Schema’s"].tap()
         app.buttons["new-plan"].tap()
         let name = app.textFields["plan-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5)); name.tap(); name.typeText("Instellingen test")
@@ -193,7 +242,7 @@ final class PhoneUITests: XCTestCase {
         reveal(app, timer)
         timer.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         app.tabBars.buttons["Workouts"].tap()
-        app.segmentedControls.buttons["Schema’s"].tap()
+        app.buttons["Schema’s"].tap()
         app.buttons["new-plan"].tap()
         let name = app.textFields["plan-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5)); name.tap(); name.typeText("Gewicht test")
@@ -282,9 +331,9 @@ final class PhoneUITests: XCTestCase {
         let machine = app.textFields["entity-name"]; XCTAssertTrue(machine.waitForExistence(timeout: 5)); machine.tap(); machine.typeText("Leg Press")
         app.buttons["save-top"].tap()
         XCTAssertTrue(app.staticTexts["Leg Press"].waitForExistence(timeout: 5)); app.staticTexts["Leg Press"].tap()
-        app.buttons["Set toevoegen"].firstMatch.tap()
-        let weight = app.buttons["set-weight"]
-        number(app, "set-weight", "0"); number(app, "set-reps", "8")
+        app.navigationBars.buttons["Log set"].tap()
+        let weight = app.textFields["set-weight"]
+        enterWeight(app, "0"); reveal(app, app.buttons["set-reps"]); number(app, "set-reps", "8")
         XCTAssertTrue(app.buttons["save-top"].isEnabled); shot("Native broad numeric controls")
         app.buttons["save-top"].tap()
         let zero = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "0 kg × 8")).firstMatch
@@ -292,7 +341,7 @@ final class PhoneUITests: XCTestCase {
         let setID = zero.identifier
         zero.tap()
         XCTAssertTrue(weight.waitForExistence(timeout: 5)); XCTAssertTrue((weight.value as? String ?? "").hasPrefix("0"))
-        number(app, "set-weight", "2,5")
+        enterWeight(app, "2,5")
         app.buttons["save-top"].tap()
         let changed = app.buttons[setID]
         XCTAssertTrue(changed.waitForExistence(timeout: 5)); XCTAssertTrue(changed.label.contains("2,5 kg × 8"))
@@ -312,16 +361,16 @@ final class PhoneUITests: XCTestCase {
         app.staticTexts["Technogym"].tap()
         app.staticTexts["Chest Press"].tap()
         shot("Accessibility text on compact screen")
-        app.buttons["Set toevoegen"].firstMatch.tap()
-        let weight = app.buttons["set-weight"], reps = app.buttons["set-reps"]
+        app.navigationBars.buttons["Log set"].tap()
+        let weight = app.textFields["set-weight"], reps = app.buttons["set-reps"]
         XCTAssertTrue(weight.waitForExistence(timeout: 5)); assertNumber(weight, 80)
-        number(app, "set-weight", "82,75", edgeTap: true)
+        enterWeight(app, "82,75")
         reveal(app, reps); number(app, "set-reps", "8")
         XCTAssertTrue(app.buttons["save-top"].isHittable)
         shot("Large text quick and scroll controls")
         app.buttons["save-top"].tap()
         XCTAssertTrue(app.navigationBars["Chest Press"].waitForExistence(timeout: 5))
-        app.buttons["Set toevoegen"].firstMatch.tap()
+        app.navigationBars.buttons["Log set"].tap()
         XCTAssertTrue(weight.waitForExistence(timeout: 5)); assertNumber(weight, 82.75)
         app.buttons["Annuleer"].tap()
         app.tabBars.buttons["Gewicht"].tap()
@@ -329,7 +378,7 @@ final class PhoneUITests: XCTestCase {
         app.buttons["Meting toevoegen"].tap()
         number(app, "set-weight", "80,5")
         app.buttons["set-weight-increment"].tap()
-        assertNumber(weight, 80.6)
+        assertNumber(app.buttons["set-weight"], 80.6)
         app.buttons["save-top"].tap()
         shot("Large text bodyweight")
     }
@@ -339,13 +388,13 @@ final class PhoneUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Apparaat 00"].waitForExistence(timeout: 5))
         app.swipeUp(); app.swipeDown()
         app.staticTexts["Apparaat 00"].tap()
-        let addButton = app.buttons["Set toevoegen"].firstMatch
+        let addButton = app.navigationBars.buttons["Log set"]
         XCTAssertTrue(addButton.waitForExistence(timeout: 5))
         app.swipeUp(); app.swipeUp(); app.swipeDown()
         addButton.tap()
-        let weight = app.buttons["set-weight"]
+        let weight = app.textFields["set-weight"]
         XCTAssertTrue(weight.waitForExistence(timeout: 5))
-        number(app, "set-weight", "12,5"); number(app, "set-reps", "8")
+        enterWeight(app, "12,5"); reveal(app, app.buttons["set-reps"]); number(app, "set-reps", "8")
         let start = Date()
         app.buttons["save-top"].tap()
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: weight)

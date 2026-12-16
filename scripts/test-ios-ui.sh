@@ -15,7 +15,10 @@ if [[ "${1:-all}" = inputs* ]]; then
   )
 fi
 if [ "${1:-all}" = inputs-session ]; then
-  layout_tests=(-only-testing:PhoneUITests/PhoneUITests/testTrainingWeightDraftsAndTimer)
+  layout_tests=(
+    -only-testing:PhoneUITests/PhoneUITests/testContextualLogAndWeightWheels
+    -only-testing:PhoneUITests/PhoneUITests/testTrainingWeightDraftsAndTimer
+  )
 fi
 report() {
   for bundle in PhoneUITests PhoneLayoutUITests; do

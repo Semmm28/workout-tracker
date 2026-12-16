@@ -29,7 +29,8 @@ Native writes are atomic. Failed imports and failed disk writes leave the previo
 
 ## Verification evidence
 
-- 89 JavaScript tests and the iOS configuration validation pass.
+- [GitHub Actions run 7](https://github.com/Semmm28/workout-tracker/actions/runs/49858900903) built the iPhone and Watch archive for 0.4.0 (48). All 111 JavaScript tests, three Watch signing tests, native model checks and the iOS configuration check passed.
+- All ten simulator test runs passed across the iPhone SE and iPhone 15 Pro. Both devices exercised contextual set logging and the weight wheels. The compact suite also checked large text, history and migration. The training suite checked preferences, drafts, timers and resuming a plan.
 - Swift model checks cover migration/relaunch, idempotence, backup compatibility, invalid/future files, storage failure, account conflicts, cascade deletion/undo, chart calculations and sparse chart ranges. Existing CloudKit and Watch model checks also pass.
 - Codemagic check build 12, commit `986d30af9102e917f951745dc70e5cadc6046b8a`, passed all three UI tests and the simulator build including the Watch app. The tests run on an iPhone SE (3rd generation), iOS 26.5, and cover real IndexedDB-to-SwiftUI migration/relaunch, new brands/machines/sets, editing zero values, native navigation, backup controls, accessibility text sizing and keyboard access. Screenshots are exported as CI artifacts.
 - An actual Swift export was imported and exported again using the current PWA code at `d8738bf0f5df81335ac010bcd894c58488c185b5`; all collection contents and fields matched.
@@ -39,9 +40,11 @@ Native writes are atomic. Failed imports and failed disk writes leave the previo
 
 GitHub Actions builds the iPhone app and Watch companion on each push to `ios-app`. The device archive and simulator tests run on separate standard macOS runners. The marketing version comes from `package.json`. Build numbers start after the previous TestFlight build (41) and use the workflow run number.
 
-To release, prefix the head commit message of the push to `ios-app` with `[testflight] ` (including a space). Only after both jobs pass, the release job uses the matching archive and Apple cloud signing. The `ios-testflight` environment is limited to this branch. It holds `ASC_ISSUER_ID`, `ASC_KEY_ID` and `ASC_PRIVATE_KEY_B64` as environment secrets. Never commit signing material. The job verifies the bundle identifiers, versions, signatures, Watch companion, CloudKit and push entitlements before uploading. Verify processing and the internal group in App Store Connect. Apple controls automatic group distribution. The workflow does not submit to App Review or change group membership.
+To release, prefix the head commit message of the push to `ios-app` with `[testflight] ` (including a space). After both simulator jobs and the device build pass, the release job signs the matching archive on a clean runner. The `ios-testflight` environment is limited to this branch. It holds `ASC_ISSUER_ID`, `ASC_KEY_ID` and `ASC_PRIVATE_KEY_B64` for the upload. Distribution uses `IOS_DISTRIBUTION_P12_B64`, `IOS_P12_PASSWORD`, `IOS_PROFILE_B64` and `WATCH_PROFILE_B64`. Renew the certificate and matching profiles before expiry. Never commit signing material.
 
-Physical iPhone/Watch communication, live multi-device iCloud exchange and the iOS 16 runtime are not tested here. Existing local changes in IOS-SETUP.md belong to the user and are excluded from this release.
+If export fails before upload, a signing-only change can reuse an unexpired archive with the exact commit subject `[testflight] retry <run-id>`. The job verifies the source branch, workflow, history, tests and unchanged app files before using the original build number. The job verifies the bundle identifiers, versions, signatures, Watch companion, CloudKit and push entitlements before uploading. Verify processing and the internal group in App Store Connect. Apple controls automatic group distribution. The workflow does not submit to App Review or change group membership.
+
+Physical iPhone/Watch communication, live multi-device iCloud exchange and the iOS 16 runtime are not tested here.
 
 ## 0.2.1 performance correction
 

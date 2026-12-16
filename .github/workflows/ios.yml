@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   build:
+    if: "!startsWith(github.event.head_commit.message, '[testflight] retry ')"
     runs-on: macos-26-intel
     timeout-minutes: 40
     env:
@@ -71,6 +72,7 @@ jobs:
             build/WorkoutLog-unsigned.zip
             build/device.log
   simulator:
+    if: "!startsWith(github.event.head_commit.message, '[testflight] retry ')"
     runs-on: macos-15
     strategy:
       fail-fast: false
@@ -105,23 +107,62 @@ jobs:
             build/ui-layout-evidence/*.png
   testflight:
     if: >-
+      !cancelled() &&
       github.repository == 'Semmm28/workout-tracker' &&
       github.ref == 'refs/heads/ios-app' &&
       github.event_name == 'push' &&
-      startsWith(github.event.head_commit.message, '[testflight] ')
+      startsWith(github.event.head_commit.message, '[testflight] ') &&
+      ((needs.build.result == 'success' && needs.simulator.result == 'success') ||
+       (needs.build.result == 'skipped' && needs.simulator.result == 'skipped' &&
+        startsWith(github.event.head_commit.message, '[testflight] retry ')))
     needs: [build, simulator]
     runs-on: macos-26-intel
+    permissions:
+      contents: read
+      actions: read
     environment: ios-testflight
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Identify the archive and check any previous run
+        id: archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          env = os.environ
+          message = json.load(open(env["GITHUB_EVENT_PATH"]))["head_commit"]["message"]
+          number, run_id = env["GITHUB_RUN_NUMBER"], env["GITHUB_RUN_ID"]
+          if message.lower().startswith("[testflight] retry "):
+              run_id = re.fullmatch(r"\[testflight\] retry ([0-9]+)", message.strip()).group(1)
+              endpoint = f"repos/{env['GITHUB_REPOSITORY']}/actions/runs/{run_id}"
+              run = json.loads(subprocess.check_output(["gh", "api", endpoint]))
+              assert run["head_branch"] == "ios-app" and run["event"] == "push"
+              assert run["path"] == ".github/workflows/ios.yml" and run["status"] == "completed"
+              jobs = json.loads(subprocess.check_output(["gh", "api", endpoint + "/jobs"]))["jobs"]
+              passed = {j["name"] for j in jobs if j["conclusion"] == "success"}
+              assert {"build", "simulator (compact)", "simulator (training)"} <= passed, passed
+              source = run["head_sha"]
+              subprocess.run(["git", "merge-base", "--is-ancestor", source, "HEAD"], check=True)
+              subprocess.run(["git", "diff", "--quiet", source, "HEAD", "--", ".",
+                              ":(exclude).github/workflows/ios.yml", ":(exclude)scripts/upload-testflight.sh",
+                              ":(exclude)SWIFTUI-MIGRATION.md"], check=True)
+              number = run["run_number"]
+              print(f"Verified tests and unchanged app sources at {source}")
+          with open(env["GITHUB_OUTPUT"], "a") as out:
+              print(f"number={number}\nrun_id={run_id}", file=out)
+          PY
       - uses: actions/download-artifact@v8
         with:
-          name: WorkoutLog-${{ github.run_number }}
+          name: WorkoutLog-${{ steps.archive.outputs.number }}
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.archive.outputs.run_id }}
           path: build
-      - name: Prepare the tested archive for Apple cloud signing
+      - name: Prepare the tested archive for distribution signing
         run: |
           sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
           ditto -x -k build/WorkoutLog-unsigned.zip build
@@ -136,4 +177,8 @@ jobs:
           ASC_PRIVATE_KEY_B64: ${{ secrets.ASC_PRIVATE_KEY_B64 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          IOS_DISTRIBUTION_P12_B64: ${{ secrets.IOS_DISTRIBUTION_P12_B64 }}
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          IOS_PROFILE_B64: ${{ secrets.IOS_PROFILE_B64 }}
+          WATCH_PROFILE_B64: ${{ secrets.WATCH_PROFILE_B64 }}
         run: bash scripts/upload-testflight.sh

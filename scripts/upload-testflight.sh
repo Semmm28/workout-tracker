@@ -3,30 +3,53 @@
 set -euo pipefail
 umask 077
 : "${RUNNER_TEMP:?}" "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_PRIVATE_KEY_B64:?}"
+: "${IOS_DISTRIBUTION_P12_B64:?}" "${IOS_P12_PASSWORD:?}" "${IOS_PROFILE_B64:?}" "${WATCH_PROFILE_B64:?}"
 private_dir=$(mktemp -d "$RUNNER_TEMP/workout-signing.XXXXXXXX")
-trap 'rm -rf "$private_dir"' EXIT
+keychain="$private_dir/release.keychain-db"
+cleanup() {
+  security delete-keychain "$keychain" >/dev/null 2>&1 || true
+  rm -rf "$private_dir"
+}
+trap cleanup EXIT
+ASC_KEY_ID=$(printf '%s' "$ASC_KEY_ID" | tr -d '[:space:]')
+ASC_ISSUER_ID=$(printf '%s' "$ASC_ISSUER_ID" | tr -d '[:space:]')
 export API_PRIVATE_KEYS_DIR="$private_dir"
 key="$private_dir/AuthKey_$ASC_KEY_ID.p8"
-printf '%s' "$ASC_PRIVATE_KEY_B64" | base64 -D > "$key"
-unset ASC_PRIVATE_KEY_B64
-cat > "$private_dir/options.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0">
-<dict>
-  <key>method</key><string>app-store-connect</string>
-  <key>destination</key><string>export</string>
-  <key>signingStyle</key><string>automatic</string>
-  <key>teamID</key><string>4245X522US</string>
-  <key>iCloudContainerEnvironment</key><string>Production</string>
-  <key>manageAppVersionAndBuildNumber</key><false/>
-  <key>uploadSymbols</key><false/>
-</dict>
-</plist>
-PLIST
+printf '%s' "$ASC_PRIVATE_KEY_B64" | tr -d '[:space:]' | base64 -D > "$key"
+printf '%s' "$IOS_DISTRIBUTION_P12_B64" | tr -d '[:space:]' | base64 -D > "$private_dir/release.p12"
+unset ASC_PRIVATE_KEY_B64 IOS_DISTRIBUTION_P12_B64
+keychain_password=$(openssl rand -hex 32)
+security create-keychain -p "$keychain_password" "$keychain"
+security set-keychain-settings -lut 3600 "$keychain"
+security unlock-keychain -p "$keychain_password" "$keychain"
+security import "$private_dir/release.p12" -P "${IOS_P12_PASSWORD%$'\r'}" -T /usr/bin/codesign -k "$keychain"
+security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" >/dev/null
+security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+unset IOS_P12_PASSWORD keychain_password
+
+python3 - "$private_dir" <<'PY'
+import base64, datetime, os, pathlib, plistlib, subprocess, sys
+
+target = pathlib.Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"
+target.mkdir(parents=True, exist_ok=True)
+profiles = {}
+for variable, bundle in [("IOS_PROFILE_B64", "nl.sem.workouttracker"),
+                         ("WATCH_PROFILE_B64", "nl.sem.workouttracker.watchkitapp")]:
+    raw = base64.b64decode(os.environ[variable].strip(), validate=True)
+    profile = plistlib.loads(subprocess.check_output(["security", "cms", "-D"], input=raw))
+    assert profile["Entitlements"]["application-identifier"] == "4245X522US." + bundle
+    assert profile["ExpirationDate"] > datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    profiles[bundle] = profile["UUID"]
+    (target / (profile["UUID"] + ".mobileprovision")).write_bytes(raw)
+settings = dict(method="app-store-connect", destination="export", signingStyle="manual",
+                signingCertificate="Apple Distribution", teamID="4245X522US",
+                provisioningProfiles=profiles, iCloudContainerEnvironment="Production",
+                manageAppVersionAndBuildNumber=False, uploadSymbols=False)
+(pathlib.Path(sys.argv[1]) / "options.plist").write_bytes(plistlib.dumps(settings))
+PY
+unset IOS_PROFILE_B64 WATCH_PROFILE_B64
 xcodebuild -exportArchive -archivePath build/App.xcarchive \
-  -exportPath "$private_dir/export" -exportOptionsPlist "$private_dir/options.plist" \
-  -allowProvisioningUpdates -authenticationKeyPath "$key" \
-  -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+  -exportPath "$private_dir/export" -exportOptionsPlist "$private_dir/options.plist"
 
 ipas=("$private_dir"/export/*.ipa)
 test "${#ipas[@]}" -eq 1

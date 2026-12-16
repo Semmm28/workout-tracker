@@ -17,6 +17,7 @@ if [[ "${1:-all}" = compact ]]; then
   )
 elif [[ "${1:-all}" = training ]]; then
   layout_tests+=(-only-testing:PhoneUITests/PhoneUITests/testContextualLogAndWeightWheels)
+  layout_tests+=(-only-testing:PhoneUITests/PhoneUITests/testMachineListReachesBottomEdge)
 fi
 if [[ "${1:-all}" = inputs* ]]; then
   compact_tests=(-only-testing:PhoneUITests/PhoneUITests/testLargeTextLoggingAndNavigation)

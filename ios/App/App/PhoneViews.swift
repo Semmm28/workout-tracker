@@ -58,6 +58,9 @@ struct PhoneRootView: View {
     }
     private var tabs: some View {
         WorkoutTabs(store: store, logging: logging)
+        // The native tab controller handles the home indicator inset for its
+        // child lists. Give it the full height so they can scroll to the edge.
+        .ignoresSafeArea(.container, edges: .bottom)
         .sheet(item: $logging.route) { route in
             Group {
                 switch route {

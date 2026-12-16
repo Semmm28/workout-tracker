@@ -395,6 +395,27 @@ final class PhoneUITests: XCTestCase {
         app.buttons["save-top"].tap()
         shot("Large text bodyweight")
     }
+    func testMachineListReachesBottomEdge() {
+        let app = launch("--ui-test-large-history")
+        app.staticTexts["Testhistorie"].tap()
+        XCTAssertTrue(app.staticTexts["Apparaat 00"].waitForExistence(timeout: 10))
+        let list = app.collectionViews.firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        shot("Machine list - bottom edge")
+        XCTAssertEqual(list.frame.maxY, app.frame.maxY, accuracy: 1,
+                       "The machine list should extend behind the tab bar to the bottom of the screen")
+
+        let last = app.staticTexts["Apparaat 29"]
+        let tabTop = app.tabBars.buttons["Log set"].frame.minY
+        for _ in 0..<10 {
+            if last.exists && last.isHittable && last.frame.maxY <= tabTop { break }
+            list.swipeUp()
+        }
+        shot("Machine list - last row")
+        XCTAssertTrue(last.isHittable)
+        XCTAssertLessThanOrEqual(last.frame.maxY, tabTop)
+    }
+
     func testLargeHistorySaveAndScroll() {
         let app = launch("--ui-test-large-history")
         app.staticTexts["Testhistorie"].tap()

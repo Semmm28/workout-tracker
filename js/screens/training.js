@@ -57,8 +57,12 @@ function plans() {
 
 function plan(p) {
   if (!p) return emptyState('Schema verwijderd', 'Je uitgevoerde sets blijven in je geschiedenis staan.');
-  return `<div class="list-wrap">${p.items.map(itemRow).join('')}</div>
-    <div class="list-wrap start-training">${button('start',state.sessions.some(x=>x.status==='active') ? 'Hervat actieve training' : 'Start training',p.id,icon.play)}</div>`;
+  return `<div class="list-wrap">${p.items.map(itemRow).join('')}</div>`;
+}
+
+function planStart(p) {
+  const label = state.sessions.some(x => x.status === 'active') ? 'Hervat actieve training' : 'Start training';
+  return `<div class="list-wrap start-training">${button('start', label, p.id, icon.play)}</div>`;
 }
 
 function editor() {
@@ -181,6 +185,7 @@ export function renderTrainingScreen() {
   return `<section class="screen-shell training-screen">
     <div class="screen-top">
       ${renderHeader({title:titles[screen],showBack:!cancel && screen!=='plans',onBack:'training-back',leading,extraButtons})}
+      ${screen === 'plan' && p ? planStart(p) : ''}
       ${screen === 'plans' ? renderSegment(true) : ''}
       ${screen === 'trainingPicker' ? renderSearch('training-machine-search','Apparaat of merk',ui.pickerSearch) : ''}
     </div>

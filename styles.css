@@ -635,7 +635,9 @@ input[role="switch"]:checked::after { transform: translateX(22px); }
 .training-brand { color: var(--accent); }
 small.training-brand { font-size: .71rem; }
 .training-screen small .symbol { color: var(--accent); }
-.start-training button { min-height: 72px; justify-content: center; }
+.start-training { margin: 6px var(--gutter) 8px; }
+.start-training button { justify-content: center; font-weight: 600; gap: 9px; }
+.screen-top:has(.start-training) + .screen-scroll { padding-top: 10px; }
 .training-screen .search-wrap { margin: 0 var(--gutter); }
 .training-brand-group summary { min-height: 64px; }
 .training-brand-group summary strong { flex: 1; }

@@ -104,3 +104,20 @@ test('plans expose top edit and add controls and hide timers when disabled',asyn
   state.preferences.restTimerEnabled=true;assert.match(renderTrainingScreen(),/data-rest-until/);
   state.trainingUI.managing=false;
 });
+
+test('the plan start or resume button stays under the title, outside the scrolling exercises', async () => {
+  const {renderTrainingScreen} = await import('../js/screens/training.js');
+  const plan = fixture();
+  Object.assign(state, {brands, machines, plans:[plan], sessions:[], route:{screen:'plan', id:plan.id}});
+  for (const label of ['Start training', 'Hervat actieve training']) {
+    const html = renderTrainingScreen();
+    const [top, list] = html.split('<div class="screen-scroll grouped">');
+    assert.equal(html.match(/data-action="training-start"/g)?.length, 1);
+    assert.ok(top.indexOf(plan.name) >= 0 && top.indexOf(label) > top.indexOf(plan.name));
+    assert.ok(top.includes(`data-action="training-start" data-id="${plan.id}"`));
+    assert.match(list, /data-action="training-item-edit"/);
+    state.sessions = [startTraining(plan, machines, brands, history)];
+  }
+  state.route.id = 'deleted';
+  assert.doesNotMatch(renderTrainingScreen(), /data-action="training-start"/);
+});

@@ -41,6 +41,8 @@ export function createFocusManager(root, closeDialog) {
       if (dialog && !hadDialog) {
         opener = active;
         dialog.querySelector('button')?.focus({ preventScroll: true });
+      } else if (dialog && hadDialog) {
+        dialog.querySelector('button')?.focus({ preventScroll: true });
       } else if (!dialog && hadDialog) {
         let target = opener && root.querySelector(opener);
         if (target?.closest('[inert]')) {

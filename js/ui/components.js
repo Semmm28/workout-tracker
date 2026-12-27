@@ -1,329 +1,234 @@
 import { ACTION_WIDTH, icon } from '../constants.js';
 import { renderNumericField } from './forms.js';
+import { renderWeightWheels } from './wheels.js';
 import { state } from '../state.js';
-import {
-  escapeAttr,
-  formatWeight,
-  safeText,
-  toInputDate,
-  toInputTime,
-} from '../utils.js';
+import { displayWeight, escapeAttr as attr, nowIso, safeText as text, toInputDate, toInputTime } from '../utils.js';
 
-export function renderHeader({ title, subtitle = '', showBack = false, onBack = '', extraButtons = '' }) {
-  return `
-    <header class="header">
-      <div class="header-left">
-        ${showBack ? `<button class="round-btn" data-action="${onBack}" aria-label="Go back">${icon.back}</button>` : ''}
-        <div>
-          <h1 class="screen-title">${safeText(title)}</h1>
-          ${subtitle ? `<div class="subhead">${safeText(subtitle)}</div>` : ''}
-        </div>
-      </div>
-      <div class="header-right">${extraButtons}</div>
-    </header>
-  `;
+export function renderHeader({ title, showBack = false, onBack = '', leading = '', extraButtons = '' }) {
+  const back = showBack ? `<button data-action="${onBack}" aria-label="Terug">${icon.back}</button>` : '';
+  return `<header class="header">
+    <div class="bar-buttons">${back}${leading}</div>
+    <h1 class="screen-title">${text(title)}</h1>
+    <div class="bar-buttons">${extraButtons}</div>
+  </header>`;
 }
 
-const tabIcons = {
-  workouts: `
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M4 9v6M7 7v10M17 7v10M20 9v6M7 12h10" />
-    </svg>
-  `,
-  recent: `
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 7v5l3 2" />
-      <path d="M5.6 5.6A9 9 0 1 1 3 12" />
-      <path d="M3 5v5h5" />
-    </svg>
-  `,
-  bodyweight: `
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M5 7.5A3.5 3.5 0 0 1 8.5 4h7A3.5 3.5 0 0 1 19 7.5V20H5V7.5Z" />
-      <path d="M9 9a3 3 0 0 1 6 0" />
-      <path d="m12 9 1.4-1.4" />
-    </svg>
-  `,
-  settings: `
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="3" />
-      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z" />
-    </svg>
-  `,
-};
-
-const SAVE_ICON_FALLBACK = `
-  <svg class="save-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-    <path d="M5 3.5h12.2L20.5 6.8v13.7h-17v-17Z" />
-    <path d="M8 3.5v6h8v-6" />
-    <path d="M8 20.5v-7h8v7" />
-  </svg>
-`;
-
-function getSaveIconMarkup() {
-  return icon.save || SAVE_ICON_FALLBACK;
+export function renderSegment(plans) {
+  return `<div class="training-segment" role="group" aria-label="Workouts">
+    <button data-action="show-devices" aria-pressed="${!plans}">Apparaten</button>
+    <button data-action="training-plans" aria-pressed="${plans}">Schema’s</button>
+  </div>`;
 }
 
-function renderTab({ action, label, iconName, active }) {
-  return `
-    <button
-      class="tab-button ${active ? 'active' : ''}"
-      data-action="${action}"
-      ${active ? 'aria-current="page"' : ''}
-    >
-      <span class="tab-icon">${tabIcons[iconName]}</span>
-      <span class="tab-label">${label}</span>
-    </button>
-  `;
+export function renderSearch(id, prompt, value = '') {
+  return `<label class="search-wrap">${icon.search}
+    <input id="${id}" aria-label="${prompt}" type="search" inputmode="search" enterkeyhint="search"
+      autocomplete="off" autocorrect="off" spellcheck="false" placeholder="${prompt}" value="${attr(value)}" />
+  </label>`;
+}
+
+export function emptyState(title, message, action = '', label = '') {
+  return `<section class="list-wrap"><div class="empty-state"><h2>${text(title)}</h2><p>${text(message)}</p></div>
+    ${action ? `<button class="action-row" data-action="${action}">${text(label)}</button>` : ''}
+  </section>`;
+}
+
+export function previousSet(machineId) {
+  const entry = state.lastSets.get(machineId);
+  return `<span class="meta-text">${entry ? `Vorige set: ${displayWeight(entry.weight)} kg × ${text(entry.reps)}` : 'Nog geen set opgeslagen'}</span>`;
+}
+
+export function activeTab(route) {
+  if (route.fromRecent || route.screen === 'recentActivity') return 'recent';
+  if (['bodyweight', 'settings'].includes(route.screen)) return route.screen;
+  return 'workouts';
 }
 
 export function renderBottomNavigation() {
-  const workoutScreens = new Set(['brands', 'machines', 'machineDetail', 'plans', 'plan', 'training', 'planEdit', 'planItemEdit', 'trainingPicker']);
-  const screen = state.route.screen;
-
-  return `
-    <div class="bottom-nav-shell">
-      <nav class="bottom-nav" aria-label="Hoofdnavigatie">
-        ${renderTab({ action: 'nav-workouts', label: 'Workouts', iconName: 'workouts', active: workoutScreens.has(screen) })}
-        ${renderTab({ action: 'nav-recent-activity', label: 'Recent', iconName: 'recent', active: screen === 'recentActivity' })}
-        <button class="tab-button log-set-tab" data-action="quick-log-set" aria-label="Set loggen">
-          <span class="log-set-icon" aria-hidden="true">${icon.plus}</span>
-          <span class="tab-label">Log set</span>
-        </button>
-        ${renderTab({ action: 'nav-bodyweight', label: 'Gewicht', iconName: 'bodyweight', active: screen === 'bodyweight' })}
-        ${renderTab({ action: 'nav-settings', label: 'Instellingen', iconName: 'settings', active: screen === 'settings' })}
-      </nav>
-    </div>
-  `;
+  const active = activeTab(state.route);
+  const tab = (name, action, label) => `<button class="tab-button" data-action="${action}" ${active === name ? 'aria-current="page"' : ''}>
+    ${icon[name]}<span class="tab-label">${label}</span>
+  </button>`;
+  return `<div class="bottom-nav-shell">
+    <nav class="bottom-nav" aria-label="Hoofdnavigatie">
+      ${tab('workouts', 'nav-workouts', 'Workouts')}
+      ${tab('recent', 'nav-recent-activity', 'Recent')}
+      <button class="tab-button log-set-tab" data-action="quick-log-set" aria-label="Set loggen">
+        <span class="log-set-icon">${icon.plus}</span><span class="tab-label">Log set</span>
+      </button>
+      ${tab('bodyweight', 'nav-bodyweight', 'Gewicht')}
+      ${tab('settings', 'nav-settings', 'Instellingen')}
+    </nav>
+  </div>`;
 }
 
-export function buildChartSvg(series) {
-  const width = 320;
-  const height = 190;
-  const padX = 18;
-  const padTop = 18;
-  const padBottom = 26;
-  const chartHeight = height - padTop - padBottom;
-  const min = Math.min(...series.map((point) => point.value));
-  const max = Math.max(...series.map((point) => point.value));
-  const range = max - min || Math.max(max, 1);
-  const points = series.map((point, index) => {
-    const x = series.length === 1 ? width / 2 : padX + ((width - padX * 2) * index) / (series.length - 1);
-    const y = padTop + chartHeight - (((point.value - min) / range) * chartHeight);
-    return { ...point, x, y };
-  });
-  const line = points.map((point) => `${point.x},${point.y}`).join(' ');
-  const area = `${padX},${height - padBottom} ${line} ${points[points.length - 1].x},${height - padBottom}`;
-  const yTicks = [0, 0.5, 1].map((step) => {
-    const y = padTop + chartHeight - step * chartHeight;
-    const value = min + step * range;
-    return { y, label: Number.isInteger(value) ? value : value.toFixed(1) };
-  });
-  const xLabels = points.length <= 5
-    ? points
-    : [points[0], points[Math.floor((points.length - 1) / 2)], points[points.length - 1]];
+const dayFormatter = new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
-  return `
-    <svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Progress chart">
-      ${yTicks.map((tick) => `
-        <line class="chart-grid-line" x1="${padX}" x2="${width - padX}" y1="${tick.y}" y2="${tick.y}" />
-        <text class="chart-axis" x="0" y="${tick.y + 4}">${safeText(tick.label)}</text>
-      `).join('')}
-      <polygon class="chart-fill" points="${area}" />
-      <polyline class="chart-path" points="${line}" />
-      ${points.map((point) => `<circle class="chart-point" cx="${point.x}" cy="${point.y}" r="4.8"></circle>`).join('')}
-      ${xLabels.map((point) => `<text class="chart-axis" text-anchor="middle" x="${point.x}" y="${height - 6}">${safeText(point.xLabel)}</text>`).join('')}
-    </svg>
-  `;
+export function buildChartSvg(series, label = 'Voortgang') {
+  if (!series.length) return '<div class="chart-empty">Je grafiek verschijnt zodra er gegevens voor deze selectie zijn.</div>';
+  const values = series.map(point => point.value);
+  const low = Math.min(...values), high = Math.max(...values);
+  const pad = high > low ? (high - low) * 0.1 : Math.max(Math.abs(low) * 0.05, 1);
+  const min = low >= 0 ? Math.max(0, low - pad) : low - pad;
+  const max = high + pad;
+  // Calendar days use UTC here so daylight saving never shifts a grid line.
+  const days = series.map(point => Date.parse(point.day) / 86400000);
+  const single = days[0] === days.at(-1);
+  const start = days[0] - Number(single), end = days.at(-1) + Number(single);
+  const x = day => 8 + (day - start) / (end - start) * 264;
+  const y = value => 174 - (value - min) / (max - min) * 164;
+  const date = day => dayFormatter.format(day * 86400000);
+  const grid = [];
+  const step = (max - min) / 4;
+  const power = 10 ** Math.floor(Math.log10(step));
+  const tick = [1, 2, 2.5, 5, 10].find(n => n * power >= step) * power;
+  for (let i = 0; i <= 5; i++) {
+    const value = (Math.ceil(min / tick) + i) * tick;
+    if (value > max) break;
+    grid.push(`<line x1="8" x2="272" y1="${y(value)}" y2="${y(value)}"/>
+      <text x="278" y="${y(value)+4}">${displayWeight(value)}</text>`);
+  }
+  for (let day = start; day <= end; day += Math.ceil((end - start) / 4)) {
+    grid.push(`<line x1="${x(day)}" x2="${x(day)}" y1="10" y2="174" stroke-dasharray="2 3"/>
+      <text x="${x(day)}" y="194" text-anchor="${day === start ? 'start' : 'middle'}">${date(day)}</text>`);
+  }
+  const points = series.map((p, i) => `${x(days[i])},${y(p.value)}`);
+  return `<svg class="chart-svg" viewBox="0 0 320 200" role="img" aria-label="${attr(label)}">
+    ${grid.join('')}
+    <polyline points="${points.join(' ')}"/>
+    ${series.map((p,i) => `<circle cx="${x(days[i])}" cy="${y(p.value)}" r="3.7"><title>${date(days[i])} · ${displayWeight(p.value)} kg</title></circle>`).join('')}
+  </svg>`;
 }
 
-export function renderSwipeContainer(type, id, content, disabled, options = {}) {
+export function renderSwipeContainer(type, id, content, disabled = false, options = {}) {
   if (disabled) return content;
-  const escapedId = escapeAttr(id);
-  const isClickableSet = type === 'set' || type === 'bodyweight';
-  const actionWidth = type === 'bodyweight' ? ACTION_WIDTH / 2 : ACTION_WIDTH;
-  const actions = type === 'bodyweight'
-    ? `<button class="delete" data-action="delete-${type}" data-id="${escapedId}" tabindex="-1">Delete</button>`
-    : `
-        <button class="edit" data-action="edit-${type}" data-id="${escapedId}" tabindex="-1">Edit</button>
-        <button class="delete" data-action="delete-${type}" data-id="${escapedId}" tabindex="-1">Delete</button>
-      `;
-  const setToggleAttributes = isClickableSet
-    ? `data-swipe-toggle="set" role="button" tabindex="0" aria-expanded="false" aria-label="${escapeAttr(options.label || (type === 'bodyweight' ? 'Measurement' : 'Set'))}; show edit and delete actions"`
-    : '';
-  return `
-    <div class="swipe-row" data-swipe-type="${type}" data-id="${escapedId}" data-action-width="${actionWidth}">
-      <div class="swipe-actions" role="group" aria-label="${isClickableSet ? 'Set actions' : `${type} actions`}" aria-hidden="true" inert>
-        ${actions}
-      </div>
-      <div class="swipe-track" ${setToggleAttributes}>${content}</div>
+  const key = attr(id);
+  const measurement = type === 'bodyweight';
+  const actionWidth = measurement ? ACTION_WIDTH / 2 : ACTION_WIDTH;
+  const action = verb => type === 'plan' ? `training-${verb}` : `${verb}-${type}`;
+  const toggle = measurement ? `data-swipe-toggle="set" role="button" tabindex="0" aria-expanded="false" aria-label="${attr(options.label)}. Toon verwijderknop"` : '';
+  return `<div class="swipe-row" data-swipe-type="${type}" data-id="${key}" data-action-width="${actionWidth}" style="--actions:${actionWidth}px">
+    <div class="swipe-actions" role="group" aria-label="Acties" aria-hidden="true" inert>
+      ${measurement ? '' : `<button class="edit" data-action="${action('edit')}" data-id="${key}" tabindex="-1">Wijzig</button>`}
+      <button class="delete" data-action="${action('delete')}" data-id="${key}" tabindex="-1">Verwijder</button>
     </div>
-  `;
+    <div class="swipe-track" ${toggle}>${content}
+      ${measurement ? '' : '<button type="button" class="row-actions-toggle" data-swipe-menu aria-label="Wijzig of verwijder">⋯</button>'}
+    </div>
+  </div>`;
 }
 
-function renderSetSaveButton(position) {
-  return `
-    <button
-      type="submit"
-      class="primary-btn set-modal-save set-modal-save-${position}"
-      form="set-form"
-      data-set-submit
-      aria-label="Save set"
-      title="Save set"
-    >${getSaveIconMarkup()}</button>
-  `;
+function quickLog() {
+  const brands = new Map(state.brands.map(brand => [brand.id, brand.name]));
+  return `<div class="modal-header">
+    <button data-action="close-modal">Sluit</button><h2>Set loggen</h2>
+  </div>
+  ${renderSearch('quick-search', 'Apparaat of merk')}
+  <div class="modal-body">
+    ${state.machines.length ? `<div class="list-wrap quick-log-list">
+      ${state.machines.map(machine => `<button class="quick-log-machine item-body" data-action="quick-log-machine" data-id="${attr(machine.id)}">
+        <strong>${text(machine.name)}</strong>
+        <span class="meta-text">${text(brands.get(machine.brandId) || 'Onbekend merk')}</span>
+        ${previousSet(machine.id)}
+      </button>`).join('')}
+    </div><div id="no-matches" hidden>${emptyState('Geen passende apparaten', 'Probeer een andere zoekterm.')}</div>`
+    : emptyState('Voeg eerst een apparaat toe', 'Open Workouts en voeg een merk en apparaat toe.')}
+  </div>`;
+}
+
+function entityFields(machine, entry) {
+  const name = machine ? 'Apparaatnaam' : 'Merknaam';
+  return `<section>
+    <div class="list-wrap">
+      <label for="entity-name" class="sr-only">${name}</label>
+      <input id="entity-name" name="name" maxlength="80" required placeholder="${name}" value="${attr(entry.name)}" />
+      ${machine ? `<textarea id="machine-note" name="note" rows="3" maxlength="180" aria-label="Apparaatnotitie" placeholder="Apparaatnotitie">${text(entry.note)}</textarea>` : ''}
+    </div>
+    <p class="footnote">${machine ? 'De notitie blijft zichtbaar bij je trainingshistorie. Gebruik maximaal 80 tekens voor de naam en 180 voor de notitie.' : 'Gebruik de naam van het merk van je apparaten. Maximaal 80 tekens.'}</p>
+  </section>`;
+}
+
+function setFields(modal, entry) {
+  const machine = state.machines.find(m => m.id === (modal.machineId || entry.machineId || state.route.machineId));
+  const brand = state.brands.find(b => b.id === machine?.brandId);
+  const date = entry.loggedAt || nowIso();
+  return `${machine ? `<div class="list-wrap context-list">
+      <strong>${text(machine.name)}</strong><span>${text(brand?.name)}</span>
+      ${machine.note ? `<span class="meta-text">${text(machine.note)}</span>` : ''}
+    </div>` : ''}
+    <div class="list-wrap">
+      ${renderWeightWheels(entry.weight)}
+      ${renderNumericField({id:'set-reps', name:'reps', label:'Herhalingen', value:entry.reps ?? '', max:Infinity, integer:true, scroll:true})}
+      <div class="value-row" id="estimate" hidden>Geschatte 1RM <output></output></div>
+    </div>
+    <section>
+      <details class="list-wrap" ${modal.mode === 'edit' ? 'open' : ''}>
+        <summary>Extra ${icon.chevron}</summary>
+        <div class="date-fields">
+          <label>Datum<input id="set-date" name="date" type="date" value="${attr(toInputDate(date))}" /></label>
+          <label>Tijd<input id="set-time" name="time" type="time" value="${attr(toInputTime(date))}" /></label>
+        </div>
+        ${renderNumericField({id:'set-rpe',name:'rpe',label:'RPE (1–10)',value:entry.rpe ?? '',min:1,max:10,step:0.5,quantum:0.5,optional:true,scroll:true})}
+        <textarea id="set-notes" name="notes" rows="3" aria-label="Notities" placeholder="Notities">${text(entry.notes)}</textarea>
+      </details>
+      <p class="footnote">Gewicht en herhalingen zijn verplicht. RPE is optioneel, in stappen van 0,5.</p>
+    </section>`;
+}
+
+function measurementFields() {
+  return `<div class="list-wrap">
+    ${renderNumericField({id:'bodyweight-value',name:'weight',label:'Gewicht (kg)',min:0.1,max:Infinity,step:0.1})}
+    <label class="value-row">Datum<input id="bodyweight-date" name="date" type="date" value="${toInputDate(nowIso())}" /></label>
+  </div>`;
 }
 
 export function renderModal() {
-  if (!state.modal) return '';
   const modal = state.modal;
-
-  if (modal.type === 'set-picker') {
-    return `
-      <div class="modal-backdrop fade-in" data-action="backdrop-close">
-        <section class="modal quick-log-modal slide-up" role="dialog" aria-modal="true" aria-label="Kies een apparaat">
-          <div class="modal-header">
-            <div>
-              <h2>Set loggen</h2>
-              <p class="meta-text">Kies het apparaat waarvoor je een set wilt toevoegen.</p>
-            </div>
-            <button class="round-btn" data-action="close-modal" aria-label="Sluiten">${icon.close}</button>
-          </div>
-          <div class="quick-log-list">
-            ${state.machines.map((machine) => {
-              const brand = state.brands.find((item) => item.id === machine.brandId);
-              return `
-                <button
-                  class="quick-log-machine"
-                  data-action="quick-log-machine"
-                  data-id="${escapeAttr(machine.id)}"
-                >
-                  <span class="quick-log-machine-copy">
-                    <strong>${safeText(machine.name)}</strong>
-                    <span>${safeText(brand?.name || 'Onbekend merk')}</span>
-                    <span>${state.lastSets.get(machine.id) ? `Vorige set: ${safeText(formatWeight(state.lastSets.get(machine.id).weight))} kg × ${safeText(state.lastSets.get(machine.id).reps)}` : 'Nog geen set opgeslagen'}</span>
-                  </span>
-                  <span class="chevron" aria-hidden="true">${icon.chevron}</span>
-                </button>
-              `;
-            }).join('')}
-          </div>
-        </section>
-      </div>
-    `;
-  }
-
-  const isBrand = modal.type === 'brand';
-  const isMachine = modal.type === 'machine';
-  const title = `${modal.mode === 'edit' ? 'Edit' : 'Add'} ${isBrand ? 'Brand' : isMachine ? 'Machine' : 'Set'}`;
-
-  if (isBrand || isMachine) {
-    return `
-      <div class="modal-backdrop fade-in" data-action="backdrop-close">
-        <section class="modal slide-up" role="dialog" aria-modal="true" aria-label="${title}">
-          <div class="modal-header">
-            <h2>${title}</h2>
-            <button class="round-btn" data-action="close-modal" aria-label="Close">${icon.close}</button>
-          </div>
-          <form class="modal-body" id="entity-form">
-            <div class="form-grid">
-              <div class="field-group">
-                <label for="entity-name">${isBrand ? 'Brand name' : 'Machine name'} <span class="required-dot">•</span></label>
-                <input id="entity-name" name="name" maxlength="80" required placeholder="${isBrand ? 'Example: Technogym' : 'Example: Leg Press'}" value="${escapeAttr(modal.data?.name || '')}" />
-              </div>
-              ${isMachine ? `
-                <div class="field-group">
-                  <label for="machine-note">Machine note</label>
-                  <textarea id="machine-note" name="note" maxlength="180" placeholder="Optional note you want to see while logging sets">${safeText(modal.data?.note || '')}</textarea>
-                </div>
-              ` : ''}
-            </div>
-            <div class="modal-footer">
-              <button type="button" class="secondary-btn" data-action="close-modal">Cancel</button>
-              <button type="submit" class="primary-btn">Save</button>
-            </div>
-          </form>
-        </section>
-      </div>
-    `;
-  }
-
+  if (!modal) return '';
+  const picker = modal.type === 'set-picker';
+  const set = modal.type === 'set';
+  const measurement = modal.type === 'bodyweight';
+  const noun = { brand:'Merk', machine:'Apparaat', set:'Set', bodyweight:'Meting' }[modal.type];
+  const title = picker ? 'Set loggen' : `${noun} ${modal.mode === 'edit' ? 'wijzigen' : 'toevoegen'}`;
+  const formId = set ? 'set-form' : measurement ? 'bodyweight-form' : 'entity-form';
   const entry = modal.data || {};
-  return `
-    <div class="modal-backdrop set-modal-backdrop fade-in" data-action="backdrop-close">
-      <section class="modal set-modal slide-up" role="dialog" aria-modal="true" aria-label="${title}">
-        <div class="modal-header set-modal-header">
-          <button class="round-btn" data-action="close-modal" aria-label="Close">${icon.close}</button>
-          <h2>${title}</h2>
-          ${renderSetSaveButton('top')}
-        </div>
-        <form class="modal-body" id="set-form">
-          <div class="form-grid">
-            <div class="two-col">
-              ${renderNumericField({id:'set-weight',name:'weight',label:'Gewicht (kg)',value:entry.weight??'',min:0,max:Infinity,step:2.5})}
-              ${renderNumericField({id:'set-reps',name:'reps',label:'Herhalingen',value:entry.reps??'',min:0,max:Infinity,integer:true,scroll:true})}
-            </div>
-            <details class="set-extra">
-              <summary>Extra <span class="chevron" aria-hidden="true">${icon.chevron}</span></summary>
-              <div class="form-grid set-extra-fields">
-                <div class="two-col">
-                  <div class="field-group">
-                    <label for="set-date">Date</label>
-                    <input id="set-date" name="date" type="date" value="${escapeAttr(toInputDate(entry.loggedAt))}" />
-                  </div>
-                  <div class="field-group">
-                    <label for="set-time">Time</label>
-                    <input id="set-time" name="time" type="time" value="${escapeAttr(toInputTime(entry.loggedAt))}" />
-                  </div>
-                </div>
-                ${renderNumericField({id:'set-rpe',name:'rpe',label:'RPE',value:entry.rpe??'',min:1,max:10,step:0.5,quantum:0.5,optional:true,scroll:true})}
-                <div class="field-group">
-                  <label for="set-notes">Notes</label>
-                  <textarea id="set-notes" name="notes" rows="1" placeholder="Optional notes">${safeText(entry.notes || '')}</textarea>
-                </div>
-                <div class="helper-text">Only weight and repetitions are required. RPE and notes remain optional.</div>
-              </div>
-            </details>
-          </div>
-          <div class="set-modal-bottom-actions">
-            ${renderSetSaveButton('bottom')}
-          </div>
-        </form>
-      </section>
-    </div>
-  `;
+  return `<div class="modal-backdrop" data-action="backdrop-close">
+    <section class="modal ${picker ? 'quick-log-modal' : ''}" role="dialog" aria-modal="true" aria-label="${title}">
+      <div class="grabber"></div>
+      ${picker ? quickLog() : `<div class="modal-header">
+        <button data-action="close-modal">Annuleer</button>
+        <h2>${title}</h2>
+        <button type="submit" form="${formId}" disabled>Bewaar</button>
+      </div>
+      <form class="modal-body" id="${formId}">
+        ${set ? setFields(modal, entry) : measurement ? measurementFields() : entityFields(modal.type === 'machine', entry)}
+        <div class="list-wrap save-row"><button type="submit" class="${set ? 'save-set' : 'action-row'}" disabled>${set ? 'Bewaar set' : 'Bewaar'}</button></div>
+      </form>`}
+    </section>
+  </div>`;
 }
 
 export function renderConfirmSheet() {
-  if (!state.confirmSheet) return '';
   const sheet = state.confirmSheet;
-  return `
-    <div class="sheet-backdrop fade-in" data-action="close-sheet">
-      <section class="sheet slide-up" role="dialog" aria-modal="true" aria-label="${escapeAttr(sheet.title)}">
-        <div class="sheet-header">
-          <div>
-            <h2>${safeText(sheet.title)}</h2>
-            <p class="meta-text">${safeText(sheet.message)}</p>
-          </div>
-          <button class="round-btn" data-action="close-sheet" aria-label="Close">${icon.close}</button>
-        </div>
-        <div class="sheet-actions">
-          <button class="sheet-action" data-action="close-sheet">Cancel</button>
-          <button class="sheet-action danger" data-action="confirm-sheet">Delete</button>
-        </div>
-      </section>
-    </div>
-  `;
+  if (!sheet) return '';
+  return `<div class="sheet-backdrop" data-action="backdrop-close">
+    <section class="sheet" role="dialog" aria-modal="true" aria-label="${attr(sheet.title)}">
+      <div class="grabber"></div>
+      ${sheet.hold ? icon.trash : ''}
+      <h2>${text(sheet.title)}</h2><p class="meta-text">${text(sheet.message)}</p>
+      <button class="sheet-action ${sheet.destructive === false ? '' : 'danger'}" data-action="${sheet.hold ? 'hold-delete' : 'confirm-sheet'}">
+        ${sheet.hold ? 'Houd ingedrukt om te verwijderen' : text(sheet.confirmLabel || 'Verwijder')}
+      </button>
+      <button data-action="close-sheet">Annuleer</button>
+    </section>
+  </div>`;
 }
 
 export function renderToast() {
   if (!state.toast) return '';
-  return `
-    <div class="toast-layer">
-      <div class="toast slide-up">
-        <span>${safeText(state.toast.message)}</span>
-        ${state.toast.undo ? '<button data-action="undo-toast">Undo</button>' : ''}
-      </div>
-    </div>
-  `;
+  return `<div class="toast-layer"><div class="toast">
+    <span>${text(state.toast.message)}</span>
+    ${state.toast.undo ? '<button data-action="undo-toast">Herstel</button>' : ''}
+    <button data-action="dismiss-toast" aria-label="Melding sluiten">${icon.close}</button>
+  </div></div>`;
 }

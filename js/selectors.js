@@ -191,7 +191,7 @@ export function chartSeries(machineId, metric) {
       if (!selected) return null;
       return {
         id: selected.entry.id,
-        xLabel: new Date(group.dayKey).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        day: group.dayKey,
         value: metric === 'volume' ? selected.volume : selected.e1rm,
         order: index + 1,
       };
@@ -207,7 +207,7 @@ export function bodyweightSeries() {
     })
     .map((entry, index) => ({
       id: entry.id,
-      xLabel: new Date(entry.loggedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+      day: formatDateKey(entry.loggedAt),
       value: Number(entry.weight),
       order: index + 1,
     }));

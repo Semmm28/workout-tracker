@@ -7,6 +7,7 @@ export const state = {
   sets: [],
   bodyweights: [],
   route: { screen: 'brands', brandId: null, machineId: null },
+  searchOpen: { brands: false, machines: false },
   search: { brands: '', machines: '' },
   reorder: { brands: false, machines: false },
   recentActivityExpanded: {},

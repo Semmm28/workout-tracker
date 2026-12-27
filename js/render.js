@@ -18,9 +18,7 @@ import {
 export function renderLoadingMarkup() {
   return `
     <div class="loading-screen">
-      <div class="loading-logo">WL</div>
-      <h1>Workout Log</h1>
-      <p>Preparing your offline workout tracker…</p>
+      <span class="spinner"></span>Workout Log openen…
     </div>
   `;
 }
@@ -36,7 +34,7 @@ export function renderAppMarkup() {
 
   return `
     <main class="app">
-      <div class="phone-frame">${screen}</div>
+      <div class="phone-frame" data-screen="${state.route.screen}">${screen}</div>
       ${renderBottomNavigation()}
       ${renderModal()}
       ${renderConfirmSheet()}

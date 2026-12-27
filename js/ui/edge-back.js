@@ -14,7 +14,7 @@ export function setupEdgeBackGesture({ canGoBack, goBack, target = document }) {
     }
     if (event.button !== 0 || !canGoBack()) return;
     if (event.clientX < 0 || event.clientX > EDGE_WIDTH) return;
-    if (event.target.closest('input, textarea, select, [contenteditable]')) return;
+    if (event.target.closest('input, textarea, select, dialog, .wheel, [contenteditable]')) return;
     gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, horizontal: false };
   };
 

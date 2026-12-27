@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { icon } from '../js/constants.js';
+import { buildChartSvg } from '../js/ui/components.js';
 import { renderAppMarkup } from '../js/render.js';
 import { state } from '../js/state.js';
 
@@ -42,11 +42,11 @@ test('empty search results explain filtering rather than missing workout data', 
   loadFixture();
   state.route = { screen: 'brands' };
   state.search.brands = 'not a brand';
-  assert.match(renderAppMarkup(), /No matching brands/);
-  assert.doesNotMatch(renderAppMarkup(), /No brands yet/);
+  assert.match(renderAppMarkup(), /Geen passende merken/);
+  assert.doesNotMatch(renderAppMarkup(), /Je eerste workout begint hier/);
   state.route = { screen: 'machines', brandId: 'brand_1' };
   state.search.machines = 'not a machine';
-  assert.match(renderAppMarkup(), /No matching machines/);
+  assert.match(renderAppMarkup(), /Geen passende apparaten/);
 });
 
 test('imported record identifiers cannot inject HTML attributes', () => {
@@ -70,9 +70,9 @@ test('all routes render their existing screen content', () => {
     [{ screen: 'brands', brandId: null, machineId: null }, 'Technogym'],
     [{ screen: 'machines', brandId: 'brand_1', machineId: null }, 'Chest Press'],
     [{ screen: 'machineDetail', brandId: 'brand_1', machineId: 'machine_1' }, '100 kg'],
-    [{ screen: 'recentActivity', brandId: null, machineId: null }, 'Recente activiteit'],
-    [{ screen: 'bodyweight', brandId: null, machineId: null }, '80.5 kg'],
-    [{ screen: 'settings', brandId: null, machineId: null }, 'Data exporteren'],
+    [{ screen: 'recentActivity', brandId: null, machineId: null }, 'Recent'],
+    [{ screen: 'bodyweight', brandId: null, machineId: null }, '80,5 kg'],
+    [{ screen: 'settings', brandId: null, machineId: null }, 'Exporteer data'],
   ];
 
   expectations.forEach(([route, text]) => {
@@ -81,43 +81,32 @@ test('all routes render their existing screen content', () => {
   });
 });
 
-test('set modal has accessible icon-only save actions at the top and bottom', () => {
+test('set sheet has labeled actions above and below one form and shows machine context', () => {
   loadFixture();
+  state.machines[0].note = 'Stoel op stand 4';
   state.route = { screen: 'machineDetail', brandId: 'brand_1', machineId: 'machine_1' };
-  state.modal = { type: 'set', mode: 'add', data: null };
-
-  const markup = renderAppMarkup();
-  assert.match(markup, /class="modal-backdrop set-modal-backdrop fade-in"/);
-  const header = markup.match(/<div class="modal-header set-modal-header">([\s\S]*?)<\/div>/)?.[1] || '';
-  const form = markup.match(/<form class="modal-body" id="set-form">([\s\S]*?)<\/form>/)?.[1] || '';
-
-  assert.match(header, /data-action="close-modal"/);
-  assert.match(header, /<h2>Add Set<\/h2>/);
-  assert.match(header, /type="submit"[^>]*class="[^"]*set-modal-save-top[^"]*"[^>]*form="set-form"[^>]*data-set-submit[^>]*aria-label="Save set"[^>]*title="Save set"[^>]*>[\s\S]*?class="save-icon"[^>]*aria-hidden="true"/);
-  assert.match(form, /type="submit"[^>]*class="[^"]*set-modal-save-bottom[^"]*"[^>]*form="set-form"[^>]*data-set-submit[^>]*aria-label="Save set"[^>]*title="Save set"[^>]*>[\s\S]*?class="save-icon"[^>]*aria-hidden="true"/);
-  assert.equal((markup.match(/data-set-submit/g) || []).length, 2);
-  assert.equal((markup.match(/aria-label="Save set"/g) || []).length, 2);
+  state.modal = { type: 'set', mode: 'create', machineId:'machine_1' };
+  const markup = renderAppMarkup().split('class="modal-backdrop"')[1];
+  assert.match(markup, /data-action="close-modal">Annuleer/);
+  assert.match(markup, /<h2>Set toevoegen<\/h2>/);
+  assert.match(markup, /type="submit" form="set-form" disabled>Bewaar/);
   assert.equal((markup.match(/id="set-form"/g) || []).length, 1);
-  assert.doesNotMatch(header, />\s*Save set\s*<\/button>/);
-  assert.doesNotMatch(form, />\s*Save set\s*<\/button>/);
-  assert.doesNotMatch(form, /class="modal-footer"/);
+  assert.equal((markup.match(/type="submit"/g) || []).length, 2);
+  assert.match(markup, /Chest Press[\s\S]*Technogym[\s\S]*Stoel op stand 4/);
+  assert.match(markup, /type="submit" class="save-set" disabled>Bewaar set/);
+  assert.match(markup, /id="estimate" hidden/);
 });
 
-test('set modal save actions fall back to SVG instead of rendering undefined', () => {
+test('set editor includes exact numeric input and two accessible wheels', () => {
   loadFixture();
-  state.route = { screen: 'machineDetail', brandId: 'brand_1', machineId: 'machine_1' };
-  state.modal = { type: 'set', mode: 'add', data: null };
-
-  const currentSaveIcon = icon.save;
-  icon.save = undefined;
-
-  try {
-    const markup = renderAppMarkup();
-    assert.doesNotMatch(markup, />\s*undefined\s*<\/button>/);
-    assert.equal((markup.match(/class="save-icon"/g) || []).length, 2);
-  } finally {
-    icon.save = currentSaveIcon;
-  }
+  state.modal = { type:'set', mode:'edit', data:{weight:80.25, reps:8} };
+  const markup = renderAppMarkup();
+  assert.match(markup, /id="set-weight"[^>]*inputmode="decimal"[^>]*value="80,25"/);
+  assert.match(markup, /data-precision="10">0,1/);
+  assert.match(markup, /data-precision="5">0,05/);
+  assert.equal((markup.match(/role="spinbutton"/g) || []).length, 2);
+  assert.match(markup, /aria-label="Hele kilo’s"/);
+  assert.match(markup, /aria-label="Decimalen in kilogram"/);
 });
 
 test('set modal keeps native date and time input semantics', () => {
@@ -144,23 +133,23 @@ test('set modal restores optional RPE without making it required', () => {
   const markup = renderAppMarkup();
   const rpeInput = markup.match(/<input\s+id="set-rpe"[\s\S]*?\/>/)?.[0] || '';
 
-  assert.match(markup, /<label for="set-rpe">RPE<\/label>/);
+  assert.match(markup, /<label for="set-rpe">RPE \(1–10\)<\/label>/);
   assert.match(rpeInput, /name="rpe"/);
-  assert.match(rpeInput, /type="number"/);
-  assert.match(rpeInput, /step="0.5"/);
-  assert.match(rpeInput, /min="1"/);
-  assert.match(rpeInput, /max="10"/);
-  assert.match(rpeInput, /value="8.5"/);
+  assert.match(rpeInput, /inputmode="decimal"/);
+  assert.match(rpeInput, /data-quantum="0.5"/);
+  assert.match(rpeInput, /data-min="1"/);
+  assert.match(rpeInput, /data-max="10"/);
+  assert.match(rpeInput, /value="8,5"/);
   assert.doesNotMatch(rpeInput, /\brequired\b/);
 });
 
-test('set rows expose the same accessible edit and delete menu for click and swipe', () => {
+test('set rows edit directly and keep the swipe actions available by keyboard', () => {
   loadFixture();
   state.route = { screen: 'machineDetail', brandId: 'brand_1', machineId: 'machine_1' };
 
   const markup = renderAppMarkup();
-  assert.match(markup, /class="swipe-track" data-swipe-toggle="set" role="button" tabindex="0" aria-expanded="false"/);
-  assert.match(markup, /aria-label="Set 1, 100 kilograms, 8 repetitions, e1RM 126\.7 kilograms; show edit and delete actions"/);
+  assert.match(markup, /<button class="set-card" data-action="edit-set" data-id="set_1">/);
+  assert.match(markup, /data-swipe-menu aria-label="Wijzig of verwijder"/);
   assert.match(markup, /class="swipe-actions"[^>]*aria-hidden="true" inert/);
   assert.match(markup, /data-action="edit-set"[^>]*tabindex="-1"/);
   assert.match(markup, /data-action="delete-set"[^>]*tabindex="-1"/);
@@ -174,10 +163,10 @@ test('machine set values and accessible labels follow every chart mode without c
   for (const mode of ['e1rmMax', 'volumeMax', 'set1', 'set2', 'set3', 'volumeMax', 'e1rmMax']) {
     state.preferences.chartSeriesMode = mode;
     const markup = renderAppMarkup();
-    const label = mode === 'volumeMax' ? 'Volume' : 'e1RM';
-    const value = mode === 'volumeMax' ? '800' : '126.7';
-    assert.ok(markup.includes(`<span class="set-summary-label">${label}</span>\n            <strong>${value} kg</strong>`), mode);
-    assert.ok(markup.includes(`aria-label="Set 1, 100 kilograms, 8 repetitions, ${label} ${value} kilograms; show edit and delete actions"`), mode);
+    const label = mode === 'volumeMax' ? 'volume' : 'e1RM';
+    const value = mode === 'volumeMax' ? '800' : '126,67';
+    assert.ok(markup.includes(`<strong>100 kg × 8</strong>`), mode);
+    assert.ok(markup.includes(`<small>${value} kg ${label}</small>`), mode);
     assert.equal(JSON.stringify(state.sets), savedSets);
   }
 });
@@ -193,13 +182,18 @@ test('machine history renders chronological e1RM trophies and optional RPE', () 
   ];
 
   const markup = renderAppMarkup();
-  assert.equal((markup.match(/class="set-pr-slot"/g) || []).length, 4);
-  assert.equal((markup.match(/class="set-pr-trophy"/g) || []).length, 3);
-  assert.match(markup, /aria-label="e1RM personal record">🏆/);
-  assert.match(markup, /class="tag-chip">RPE 8\.5<\/div>/);
+  assert.equal((markup.match(/class="set-card"/g) || []).length, 4);
+  assert.equal((markup.match(/Persoonlijk record · e1RM/g) || []).length, 3);
+  assert.match(markup, /<small>RPE 8,5<\/small>/);
+  const rows = markup.split('class="set-card"').slice(1);
+  assert.deepEqual(rows.map(row => row.includes('Persoonlijk record')), [true,false,true,true]);
+});
 
-  const setLabelIndex = markup.indexOf('class="set-name">Set 1');
-  const trophySlotIndex = markup.indexOf('class="set-pr-slot"', setLabelIndex);
-  const weightIndex = markup.indexOf('>Weight<', trophySlotIndex);
-  assert.ok(setLabelIndex < trophySlotIndex && trophySlotIndex < weightIndex);
+test('charts center single measurements and space readings by calendar date', () => {
+  const single = buildChartSvg([{day:'2026-03-28',value:80}]);
+  assert.match(single, /cx="140" cy="92"/);
+  assert.doesNotMatch(single, /NaN|Infinity/);
+  const chart = buildChartSvg(['2026-03-28','2026-03-29','2026-04-01'].map(day=>({day,value:80})));
+  assert.match(chart, /points="8,92 74,92 272,92"/);
+  assert.match(chart, /28 mrt/);
 });

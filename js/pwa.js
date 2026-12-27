@@ -37,7 +37,7 @@ export async function refreshApp(showToast) {
   if (isRefreshingApp) return;
 
   try {
-    showToast('Refreshing app…');
+    showToast('App vernieuwen…');
 
     if ('serviceWorker' in navigator && serviceWorkerRegistration) {
       await serviceWorkerRegistration.unregister();
@@ -59,7 +59,7 @@ export async function refreshApp(showToast) {
     window.location.replace(url.toString());
   } catch (error) {
     console.warn('App refresh failed:', error);
-    showToast('Refresh failed');
+    showToast('Vernieuwen mislukt');
   }
 }
 

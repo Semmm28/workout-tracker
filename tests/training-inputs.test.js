@@ -8,7 +8,7 @@ import { createTrainingController } from '../js/training-controller.js';
 import { createController } from '../js/controller.js';
 import { renderTrainingScreen } from '../js/screens/training.js';
 import { renderModal } from '../js/ui/components.js';
-import { renderBodyweightScreen } from '../js/screens/bodyweight.js';
+import { weightParts, weightText } from '../js/ui/wheels.js';
 
 const brands=[{id:'t',name:'Technogym'},{id:'l',name:'Life Fitness'},{id:'empty',name:'Leeg'}];
 const machines=[{id:'tm',brandId:'t',name:'Chest Press'},{id:'lm',brandId:'l',name:'Chest Press'},{id:'lr',brandId:'l',name:'Row'}];
@@ -28,7 +28,7 @@ test('numeric entry accepts exact decimal commas and quick steps preserve precis
   assert.equal(steppedValue('1000',1,1,1,1000),1000);
   assert.equal(steppedValue('',1,1,1,1000),1);
   const html=renderNumericField({id:'reps',name:'reps',label:'Herhalingen',value:8,min:1,max:1000,integer:true,scroll:true});
-  assert.match(html,/label for="reps"/);assert.match(html,/inputmode="numeric"/);assert.match(html,/select size="5"/);
+  assert.match(html,/label for="reps"/);assert.match(html,/inputmode="numeric"/);assert.match(html,/data-scroll="true"/);
   assert.doesNotMatch(html,/<option/, 'Scroll values are generated only when their picker opens');
 });
 
@@ -134,7 +134,7 @@ test('item editing isolates save/cancel and replacement preserves targets and hi
 test('set editor preserves exact decimal and zero values and leaves RPE optional',()=>{
   state.modal={type:'set',mode:'edit',data:{weight:62.25,reps:0,rpe:''}};
   const html=renderModal();
-  assert.match(html,/id="set-weight"[^>]*value="62.25"/);
+  assert.match(html,/id="set-weight"[^>]*value="62,25"/);
   assert.match(html,/id="set-reps"[^>]*value="0"/);
   const rpe=html.match(/<input id="set-rpe"[^>]+>/)[0];assert.doesNotMatch(rpe,/required/);
   state.modal=null;
@@ -147,8 +147,10 @@ test('quick logging prefills only the selected machine without copying the old d
   Object.assign(state,{machines,brands,lastSets:new Map([['tm',history[1]],['lm',history[2]]]),route:{screen:'machineDetail',machineId:'tm',brandId:'t'}});
   const controller=createController({render(){},navigate:route=>state.route=route});controller.attachEventDelegation();
   const click=(action,id)=>handlers.click({target:{closest:()=>({dataset:{action,id}})}});
+  const originalRoute=state.route;
   click('open-set-create');assert.deepEqual(state.modal.data,{weight:62.25,reps:7});
   click('quick-log-machine','lm');assert.deepEqual(state.modal.data,{weight:45,reps:9});
+  assert.equal(state.modal.machineId,'lm');assert.equal(state.route,originalRoute);
   click('quick-log-machine','lr');assert.equal(state.modal.data,null);
 });
 
@@ -170,23 +172,27 @@ test('settings controls persist valid ranges together and restore their value wh
   assert.equal(state.preferences.restTimerEnabled,true);assert.equal(timer.checked,true);assert.equal(errors.length,2);
 });
 
-test('ordinary entries keep their unbounded domain while scroll choices stay finite',()=>{
+test('ordinary entries preserve typed values outside wheel ranges',()=>{
   state.modal={type:'set',mode:'edit',data:{weight:2500.25,reps:1500}};
   const markup=renderModal();
-  for(const [id,value] of [['set-weight','2500.25'],['set-reps','1500']]){
-    const field=markup.match(new RegExp(`<input id="${id}"[^>]+>`))[0];
-    assert.match(field,/data-max="Infinity"/);assert.ok(field.includes(`value="${value}"`));
-  }
-  assert.match(renderBodyweightScreen(),/id="bodyweight-value"[^>]*data-max="Infinity"/);
+  assert.match(markup,/id="set-weight"[^>]*value="2500,25"/);
+  assert.match(markup,/id="set-reps"[^>]*data-max="Infinity"[^>]*value="1500"/);
+  state.modal={type:'bodyweight',mode:'create'};
+  assert.match(renderModal(),/id="bodyweight-value"[^>]*data-max="Infinity"/);
   state.modal=null;
-  const listeners={},buttons=[{},{}],select={innerHTML:'',addEventListener(){},focus(){}},picker={open:true,querySelector:()=>select,addEventListener:(name,fn)=>listeners[name]=fn};
-  const input={value:'1500',dataset:{min:'0',max:'Infinity',step:'1',integer:'true',quantum:'0'},
-    addEventListener:(name,fn)=>listeners[name]=fn,setCustomValidity(message){this.error=message;},select(){}};
-  buttons.forEach(button=>button.addEventListener=()=>{});
-  const field={querySelector:selector=>selector==='[data-number]'?input:selector==='[data-number-step="-1"]'?buttons[0]:selector==='[data-number-step="1"]'?buttons[1]:picker,querySelectorAll:()=>buttons};
-  wireNumericFields({querySelectorAll:()=>[field]});assert.equal(input.error,'');
-  listeners.toggle();assert.equal((select.innerHTML.match(/<option/g)||[]).length,1002);
-  assert.match(select.innerHTML,/<option value="1500" selected>1500<\/option>/);
-  input.value='2001';listeners.input();assert.equal(input.error,'');
   assert.equal(steppedValue('2500.25',1,2.5,0,Infinity),2502.75);
+});
+
+test('the weight wheels preserve exact fractions between precision changes', () => {
+  assert.equal(weightParts('',5).kilos,-1);
+  assert.equal(weightParts('0',10).kilos,0);
+  assert.equal(weightParts('0,5',5).fraction,'50');
+  assert.equal(weightParts('0',5).fractions.length,20);
+  assert.equal(weightParts('0',10).fractions.length,10);
+  assert.deepEqual(weightParts('82,25',10).fractions.slice(2,5),['20','25','30']);
+  assert.ok(weightParts('0.075',5).fractions.includes('075'));
+  assert.equal(weightText(82,'075'),'82,075');
+  assert.equal(weightText(2000,'75'),'2000');
+  assert.equal(weightText(-1,'25'),'');
+  assert.equal(weightText(0,'00'),'0');
 });

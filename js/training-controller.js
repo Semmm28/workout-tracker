@@ -8,7 +8,11 @@ import { newPlan, planItem, validTraining, startTraining, replaceTrainingItem, t
 export function createTrainingController({render,navigate,showToast}) {
   const ui=state.trainingUI;
   let busy=false, timer;
-  const go=(screen,id)=>navigate({screen,id});
+  const go=(screen,id,reverse=false)=>{
+    const fromRecent = screen === 'training' && (state.route.screen === 'recentActivity' || ui.fromRecent);
+    const editor = ['planEdit','planItemEdit','trainingPicker'].includes(screen);
+    navigate({screen,id,fromRecent}, editor || reverse, reverse);
+  };
   const current=()=>state.sessions.find(x=>x.id===state.route.id);
   const persist=async(kind,record)=>{
     if(!validTraining(record,kind))throw new Error('Controleer de naam, apparaten en doelen.');
@@ -22,7 +26,7 @@ export function createTrainingController({render,navigate,showToast}) {
     const form=document.getElementById('training-item-form');if(!form||!ui.itemDraft)return;
     for(const field of ['setCount','repMin','repMax','restSeconds'])if(form.elements[field])ui.itemDraft[field]=parseNumericInput(form.elements[field].value);
   };
-  const closeItem=()=>{const destination=ui.itemReturn;ui.itemDraft=null;ui.itemReturn=null;go(destination?.screen||'plans',destination?.id);};
+  const closeItem=()=>{const destination=ui.itemReturn;ui.itemDraft=null;ui.itemReturn=null;go(destination?.screen||'plans',destination?.id,true);};
   const freshest=async()=>{
     const stored=(await getAll('sessions')).find(x=>x.id===state.route.id);
     if(!stored||stored.status!=='active')throw new Error('De training is al afgerond. Open haar opnieuw.');
@@ -40,7 +44,6 @@ export function createTrainingController({render,navigate,showToast}) {
     busy=true;target.disabled=true;ui.error='';
     const id=target.dataset.id;
     try {
-      if(action==='training-plans')go('plans');
       if(action==='training-manage'){ui.managing=!ui.managing;render();}
       if(action==='training-plan-up'||action==='training-plan-down'){
         const plans=[...state.plans],from=plans.findIndex(p=>p.id===id),to=from+(action==='training-plan-up'?-1:1);
@@ -51,6 +54,7 @@ export function createTrainingController({render,navigate,showToast}) {
       }
       if(action==='training-plan')go('plan',id);
       if(action==='training-new'||action==='training-edit'){
+        ui.returnPlan = state.route.screen==='plan' ? id : null;
         ui.editing=action==='training-edit';ui.draft=ui.editing?structuredClone(state.plans.find(p=>p.id===id)):newPlan();go('planEdit');
       }
       if(action==='training-item-edit'){
@@ -60,11 +64,14 @@ export function createTrainingController({render,navigate,showToast}) {
       }
       if(action==='training-item-cancel')closeItem();
       if(action==='training-back'){
+        capture();
         if(state.route.screen==='planItemEdit')closeItem();
         else if(state.route.screen==='trainingPicker')go(ui.picker==='add'?'planEdit':ui.picker==='plan-replace'?'planItemEdit':'training',ui.previous);
         else if(state.route.screen==='planEdit'&&ui.draft?.items.length){
-          state.confirmSheet={title:'Schema sluiten?',message:'Niet bewaarde wijzigingen vervallen.',confirmLabel:'Sluiten',destructive:false,confirm:()=>{state.confirmSheet=null;go('plans');}};render();
-        }else go('plans');
+          state.confirmSheet={title:'Schema sluiten?',message:'Niet bewaarde wijzigingen vervallen.',confirmLabel:'Sluiten',destructive:false,confirm:()=>{state.confirmSheet=null;go(ui.returnPlan?'plan':'plans',ui.returnPlan,true);}};render();
+        }else if (state.route.screen==='training' && state.route.fromRecent) go('recentActivity',undefined,true);
+        else if (state.route.screen==='training' && ui.startedFromPlan) go('plan',ui.startedFromPlan,true);
+        else go('plans',undefined,true);
       }
       if(['training-add','training-swap','training-item-replace'].includes(action)){
         capture();captureItem();ui.picker=action==='training-add'?'add':action==='training-item-replace'?'plan-replace':id;ui.pickerSearch='';ui.pickerExpanded=[];ui.previous=state.route.id;go('trainingPicker');
@@ -90,9 +97,9 @@ export function createTrainingController({render,navigate,showToast}) {
       if(action==='training-start'){
         await loadState();let session=state.sessions.find(x=>x.status==='active');
         if(!session){session=startTraining(state.plans.find(p=>p.id===id),state.machines,state.brands,state.sets);await persist('sessions',session);}
-        ui.current=0;ui.finishing=false;go('training',session.id);
+        ui.fromRecent=false;ui.startedFromPlan=id;ui.current=0;ui.finishing=false;go('training',session.id);
       }
-      if(action==='training-resume'){ui.current=0;ui.finishing=false;go('training',id);}
+      if(action==='training-resume'){ui.fromRecent=state.route.screen==='recentActivity';ui.startedFromPlan=null;ui.current=0;ui.finishing=false;go('training',id);}
       if(action==='training-next'){ui.current=Math.min(ui.current+1,current().items.length-1);render();}
       if(action==='training-extra'){
         const next=addTrainingSet(await freshest(),id,await getAll('sets'));await persist('sessions',next);render();
@@ -136,6 +143,7 @@ export function createTrainingController({render,navigate,showToast}) {
       });
     }
     const form=document.getElementById('training-plan-form');
+    form?.addEventListener('input',capture);
     if(form)wireAsyncForm(form,async()=>{
       capture();if(!validTraining(ui.draft,'plans')){ui.error='Geef het schema een naam, kies een apparaat en controleer je doelen.';render();return;}
       await persist('plans',ui.draft);go('plan',ui.draft.id);
@@ -174,7 +182,13 @@ export function createTrainingController({render,navigate,showToast}) {
       if(details.open)ui.pickerExpanded.push(details.dataset.trainingBrand);
     }));
     document.getElementById('training-item-picker')?.addEventListener('change',event=>{ui.current=Number(event.target.value);render();});
-    const updateTimer=()=>{const el=document.querySelector('[data-rest-until]');if(!el){clearInterval(timer);return;}const seconds=Math.max(0,Math.ceil((Date.parse(el.dataset.restUntil)-Date.now())/1000));el.textContent=seconds?`Rust: ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`:'Rust voltooid';if(!seconds)clearInterval(timer);};
+    const updateTimer = () => {
+      const el = document.querySelector('[data-rest-until]');
+      if (!el) { clearInterval(timer); return; }
+      const seconds = Math.max(0,Math.ceil((Date.parse(el.dataset.restUntil)-Date.now())/1000));
+      el.innerHTML = `<span>${seconds ? 'Rust' : 'Rust voltooid'}</span><span>${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}</span>`;
+      if (!seconds) clearInterval(timer);
+    };
     if(document.querySelector('[data-rest-until]')){updateTimer();timer=setInterval(updateTimer,1000);}
   }
   return {handle,wire};

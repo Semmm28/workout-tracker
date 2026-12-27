@@ -40,6 +40,7 @@ export function navigationDepth() {
 }
 
 export function parentRoute(route) {
+  if (route.fromRecent) return {screen:'recentActivity'};
   if (route.screen === 'brands') return null;
   if (['plan','training','planEdit','planItemEdit','trainingPicker'].includes(route.screen)) return {screen:'plans'};
   if (route.screen === 'machineDetail') return {screen:'machines',brandId:route.brandId,machineId:null};
@@ -50,7 +51,8 @@ export function writeRoute(route, replace = false) {
   const url = new URL(location.href);
   url.hash = routeToHash(route);
   const replaceEntry = replace || url.hash === location.hash;
-  const entry = { ...route, workoutNavigationDepth: navigationDepth() + (replaceEntry ? 0 : 1) };
+  const previousHash = replaceEntry ? history.state?.previousHash : location.hash;
+  const entry = { ...route, previousHash, workoutNavigationDepth: navigationDepth() + (replaceEntry ? 0 : 1) };
   if (replaceEntry) history.replaceState(entry, '', url);
   else history.pushState(entry, '', url);
 }

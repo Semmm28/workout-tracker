@@ -1,12 +1,12 @@
 {
   "name": "Workout Log",
   "short_name": "Workout Log",
-  "description": "Offline personal workout tracker for brands, machines, and logged sets.",
+  "description": "Houd je trainingen, sets en lichaamsgewicht offline bij.",
   "start_url": "./index.html#/brands",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#090a0d",
-  "theme_color": "#090a0d",
+  "background_color": "#0b0b0f",
+  "theme_color": "#0b0b0f",
   "orientation": "portrait-primary",
   "icons": [
     {

@@ -1,96 +1,61 @@
 import { renderTrainingHistory } from './training.js';
 import { icon } from '../constants.js';
 import { groupedRecentActivity } from '../selectors.js';
-import { state } from '../state.js';
-import { escapeAttr, estimateE1rm, formatTime, formatWeight, safeText } from '../utils.js';
-import { renderHeader } from '../ui/components.js';
+import { escapeAttr, displayWeight, formatTime, safeText } from '../utils.js';
+import { emptyState } from '../ui/components.js';
 
-function renderRecentActivityRow(item, setNumber) {
-  const { entry, machine, brand } = item;
-  const optional = [`<div class="tag-chip">Set ${setNumber}</div>`];
-  if (brand?.name) optional.push(`<div class="tag-chip">${safeText(brand.name)}</div>`);
-  if (entry.notes) optional.push(`<div class="tag-chip">${safeText(entry.notes)}</div>`);
-  const e1rm = formatWeight(estimateE1rm(Number(entry.weight), Number(entry.reps)));
-
-  return `
-    <div
-      class="list-item set-card compact-set-card"
-      role="button"
-      tabindex="0"
-      data-action="open-recent-machine"
-      data-id="${escapeAttr(entry.machineId)}"
-      data-brand-id="${escapeAttr(machine?.brandId || '')}"
-    >
-      <div class="set-card-top compact">
-        <div>
-          <div class="set-name">${safeText(machine?.name || 'Unknown machine')}</div>
-          <div class="item-subtitle">${safeText(formatTime(entry.loggedAt))}</div>
-        </div>
-        <div class="set-summary" aria-label="Set summary">
-          <div class="set-summary-item set-summary-box">
-            <span class="set-summary-label">Weight</span>
-            <strong>${safeText(entry.weight)} kg</strong>
-          </div>
-          <div class="set-summary-item set-summary-box">
-            <span class="set-summary-label">Reps</span>
-            <strong>${safeText(entry.reps)}</strong>
-          </div>
-          <div class="set-summary-item set-summary-box">
-            <span class="set-summary-label">e1RM</span>
-            <strong>${safeText(e1rm)} kg</strong>
-          </div>
-        </div>
-      </div>
-      <div class="optional-row">${optional.join('')}</div>
-    </div>
-  `;
+function renderRecentActivityRow({ entry, machine, brand }) {
+  return `<button class="list-item" data-action="open-recent-machine" data-id="${escapeAttr(entry.machineId)}"
+    data-brand-id="${escapeAttr(machine?.brandId)}" ${machine ? '' : 'disabled'}>
+    <span class="item-body">
+      <strong>${safeText(machine?.name || 'Apparaat verwijderd')}</strong>
+      <small>${safeText(brand?.name)}</small>
+      <span>${displayWeight(entry.weight)} kg × ${safeText(entry.reps)}</span>
+      <small>${safeText(formatTime(entry.loggedAt))}</small>
+    </span>
+    <span class="chevron">${icon.chevron}</span>
+  </button>`;
 }
 
 function renderRecentActivityGroup(group) {
-  return `
-    <section class="date-group slide-up ${group.expanded ? 'is-expanded' : ''}">
-      <button class="date-toggle" data-action="toggle-recent-group" data-id="${escapeAttr(group.key)}" aria-expanded="${group.expanded ? 'true' : 'false'}">
-        <span class="date-toggle-copy">
-          <span class="date-toggle-title">${safeText(group.displayDate)}</span>
-          <span class="muted">${group.items.length} set${group.items.length === 1 ? '' : 's'}</span>
-        </span>
-        <span class="date-toggle-icon" aria-hidden="true">${icon.chevron}</span>
-      </button>
-      ${group.expanded ? `
-        <div class="set-stack">
-          ${group.items.map((item, index) => renderRecentActivityRow(item, index + 1)).join('')}
-        </div>
-      ` : ''}
-    </section>
-  `;
+  const count = group.items.length;
+  return `<section class="recent-day">
+    <button class="list-item" data-action="toggle-recent-group" data-id="${escapeAttr(group.key)}" aria-expanded="${group.expanded}">
+      <span class="item-body"><strong>${safeText(group.displayDate)}</strong>
+        <span class="meta-text">${count} ${count === 1 ? 'set' : 'sets'}</span>
+      </span>
+      <span class="chevron">${icon.chevron}</span>
+    </button>
+    <div class="day-sets" ${group.expanded ? '' : 'hidden'}>${group.expanded ? group.items.map(renderRecentActivityRow).join('') : ''}</div>
+  </section>`;
+}
+
+export function toggleRecentDay(button, expanded) {
+  const rows = button.nextElementSibling;
+  button.setAttribute('aria-expanded', expanded);
+  if (expanded && !rows.childElementCount) {
+    const group = groupedRecentActivity().find(day => day.key === button.dataset.id);
+    rows.innerHTML = group.items.map(renderRecentActivityRow).join('');
+  }
+  rows.hidden = false;
+  rows.getAnimations?.().forEach(animation => animation.cancel());
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || !rows.animate) {
+    rows.hidden = !expanded;
+    return;
+  }
+  const animation = rows.animate({ height:['0px', rows.scrollHeight + 'px'], opacity:[0,1] },
+    { duration:260, easing:'cubic-bezier(.25,.78,.28,1)', direction:expanded ? 'normal' : 'reverse' });
+  animation.onfinish = () => { rows.hidden = !expanded; };
 }
 
 export function renderRecentActivityScreen() {
   const groups = groupedRecentActivity();
-
-  return `
-    <section class="screen-shell">
-      <div class="screen-top fade-in">
-        ${renderHeader({
-          title: 'Recente activiteit',
-          subtitle: `${state.sets.length} gelogde set${state.sets.length === 1 ? '' : 's'}`,
-        })}
-      </div>
-      <div class="screen-scroll">
-        <div class="detail-stack fade-in">
-          ${renderTrainingHistory()}
-          ${groups.length
-            ? groups.map((group) => renderRecentActivityGroup(group)).join('')
-            : `
-              <section class="empty-state">
-                <div class="loading-logo">RA</div>
-                <h2>Nog geen recente activiteit</h2>
-                <p>Zodra je sets logt, verschijnt hier per dag een overzicht van je trainingen.</p>
-              </section>
-            `
-          }
-        </div>
-      </div>
-    </section>
-  `;
+  return `<section class="screen-shell">
+    <div class="screen-scroll large-title">
+      <h1>Recent</h1>
+      ${renderTrainingHistory()}
+      ${groups.length ? `<div class="list-wrap">${groups.map(renderRecentActivityGroup).join('')}</div>`
+        : emptyState('Nog geen workouts', 'Je gelogde sets verschijnen hier per dag.')}
+    </div>
+  </section>`;
 }

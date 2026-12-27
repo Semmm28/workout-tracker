@@ -8,7 +8,9 @@ import {
   setupVisualViewportTracking,
 } from './js/pwa.js';
 import { renderAppMarkup, renderLoadingMarkup } from './js/render.js';
-import { deriveRouteFromHash, navigationDepth, parentRoute, writeRoute } from './js/router.js';
+import { beforeTransition } from './js/ui/motion.js';
+import { activeTab } from './js/ui/components.js';
+import { deriveRouteFromHash, routeToHash, navigationDepth, parentRoute, writeRoute } from './js/router.js';
 import { state } from './js/state.js';
 import { closeSwipeRows } from './js/ui/gestures.js';
 import { setupEdgeBackGesture } from './js/ui/edge-back.js';
@@ -20,24 +22,42 @@ const beforeRender = createFocusManager(app, goBack);
 
 let controller;
 
-function render() {
+function render(reverse = false) {
   if (!state.ready) {
     app.innerHTML = renderLoadingMarkup();
     return;
   }
 
+  const animate = beforeTransition(app, routeToHash(state.route), reverse);
   const restoreFocus = beforeRender();
   app.innerHTML = renderAppMarkup();
   controller.wireRenderedUi();
   restoreFocus();
+  animate();
 }
 
-function navigate(route, replace = false) {
+const roots = { workouts:'brands', recent:'recentActivity', bodyweight:'bodyweight', settings:'settings' };
+const tabs = new Map();
+const trainingRoutes = ['planEdit','planItemEdit','trainingPicker','plan','training'];
+
+function switchTab(tab) {
+  const current = activeTab(state.route);
+  tabs.set(current, state.route);
+  const destination = current !== tab ? tabs.get(tab) : null;
+  navigate(destination || {screen:roots[tab]}, true);
+}
+
+function navigate(route, replace = false, reverse = false) {
+  if (route.screen === 'machines' && state.route.brandId !== route.brandId) {
+    state.search.machines = '';
+    state.searchOpen.machines = false;
+    state.reorder.machines = false;
+  }
   state.route = route;
   state.menuOpen = false;
   writeRoute(route, replace);
   closeSwipeRows();
-  render();
+  render(reverse);
 }
 
 function canGoBack() {
@@ -45,16 +65,18 @@ function canGoBack() {
 }
 
 function goBack() {
+  if (document.querySelector('.modal [aria-busy="true"]')) return;
   if (state.confirmSheet) state.confirmSheet = null;
-  else if (state.modal) state.modal = null;
+  else if (state.modal) state.modal = state.modal.picker || null;
   else if (state.menuOpen) state.menuOpen = false;
   else {
-    if (navigationDepth() > 0) {
+    if (trainingRoutes.includes(state.route.screen)) return controller.trainingBack();
+    const parent = parentRoute(state.route);
+    if (parent && navigationDepth() > 0 && history.state.previousHash === routeToHash(parent)) {
       history.back();
       return;
     }
-    const parent = parentRoute(state.route);
-    if (parent) navigate(parent, true);
+    if (parent) navigate(parent, true, true);
     return;
   }
   closeSwipeRows();
@@ -65,6 +87,7 @@ controller = createController({
   render,
   navigate,
   goBack,
+  switchTab,
   refreshApp: () => refreshApp(controller.showToast),
 });
 
@@ -75,16 +98,18 @@ async function init() {
   setupEdgeBackGesture({ canGoBack, goBack });
   window.addEventListener('popstate', () => {
     state.route = deriveRouteFromHash();
+    if (history.state?.fromRecent) state.route.fromRecent = true;
     state.modal = null;
     state.confirmSheet = null;
     state.menuOpen = false;
     closeSwipeRows();
-    render();
+    render(true);
   });
 
   await openDb();
   await loadState();
   state.route = deriveRouteFromHash();
+  if (history.state?.fromRecent) state.route.fromRecent = true;
   state.ready = true;
   writeRoute(state.route, true);
   render();
@@ -96,8 +121,8 @@ init().catch((error) => {
   app.innerHTML = `
     <div class="loading-screen">
       <div class="loading-logo">!</div>
-      <h1>Something went wrong</h1>
-      <p>Please reload the app. Your stored workout data will stay on this device.</p>
+      <h1>Openen mislukt</h1>
+      <p>Open de app opnieuw. Je gegevens blijven op dit apparaat staan.</p>
     </div>
   `;
 });

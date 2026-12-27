@@ -37,8 +37,7 @@ export function toInputTime(iso) {
 
 export function formatDate(iso) {
   const date = new Date(iso);
-  return date.toLocaleDateString('en-US', {
-    weekday: 'short',
+  return date.toLocaleDateString('nl-NL', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
@@ -72,6 +71,12 @@ export function parseBodyweightDate(inputDate, fallbackIso = nowIso()) {
   const local = new Date(`${value}T12:00`);
   if (Number.isNaN(local.getTime())) return fallbackIso;
   return local.toISOString();
+}
+
+const displayNumber = new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 2, useGrouping: false });
+
+export function displayWeight(value) {
+  return Number.isFinite(Number(value)) ? displayNumber.format(Number(value)) : '';
 }
 
 export function formatWeight(value) {

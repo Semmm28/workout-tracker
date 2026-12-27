@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'workout-log-shell-';
-const CACHE_NAME = `${CACHE_PREFIX}v29`;
+const CACHE_NAME = `${CACHE_PREFIX}v31`;
 const APP_SHELL = [
   './',
   './index.html',
@@ -25,6 +25,8 @@ const APP_SHELL = [
   './js/screens/training.js',
   './js/ui/components.js',
   './js/ui/forms.js',
+  './js/ui/motion.js',
+  './js/ui/wheels.js',
   './js/ui/focus.js',
   './js/ui/edge-back.js',
   './js/ui/gestures.js',

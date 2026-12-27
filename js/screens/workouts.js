@@ -1,319 +1,128 @@
 import { CHART_SERIES_OPTIONS, icon } from '../constants.js';
 import {
-  chartSeries,
-  chartSeriesModeMetric,
-  currentBrand,
-  currentMachine,
-  e1rmPrSetIds,
-  getVisibleBrands,
-  getVisibleMachines,
-  groupedSets,
-  machineCountByBrand,
-  setCountByMachine,
+  chartSeries, chartSeriesModeMetric, currentBrand, currentMachine, e1rmPrSetIds,
+  getVisibleBrands, getVisibleMachines, groupedSets, machineCountByBrand, setCountByMachine,
 } from '../selectors.js';
 import { state } from '../state.js';
+import { displayWeight, escapeAttr as attr, estimateE1rm, formatTime, safeText as text } from '../utils.js';
 import {
-  buildInitials,
-  escapeAttr,
-  estimateE1rm,
-  formatTime,
-  formatWeight,
-  previewText,
-  safeText,
-} from '../utils.js';
-import {
-  buildChartSvg,
-  renderHeader,
-  renderSwipeContainer,
+  buildChartSvg, emptyState, previousSet, renderHeader, renderSearch, renderSegment, renderSwipeContainer,
 } from '../ui/components.js';
 
-function renderBrandRow(brand, index, total) {
-  const machineCount = machineCountByBrand(brand.id);
-  const tail = state.reorder.brands
-    ? `<div class="reorder-controls">
-        <button data-action="move-brand-up" data-id="${escapeAttr(brand.id)}" ${index === 0 ? 'disabled' : ''} aria-label="Move up">${icon.up}</button>
-        <button data-action="move-brand-down" data-id="${escapeAttr(brand.id)}" ${index === total - 1 ? 'disabled' : ''} aria-label="Move down">${icon.down}</button>
-      </div>`
-    : `<div class="item-tail"><span>${machineCount} machine${machineCount === 1 ? '' : 's'}</span><button class="row-actions-toggle" data-swipe-menu aria-label="Edit or delete">⋯</button></div>`;
+function listRow(item, index, total, brand) {
+  const type = brand ? 'brand' : 'machine';
+  const id = attr(item.id);
+  const editing = state.reorder[brand ? 'brands' : 'machines'];
+  const count = brand ? machineCountByBrand(item.id) : setCountByMachine(item.id);
+  const unit = brand ? (count === 1 ? 'apparaat' : 'apparaten') : (count === 1 ? 'set' : 'sets');
+  const content = `<div class="list-item">
+    <button class="item-body" data-action="${editing ? 'edit' : 'open'}-${type}" data-id="${id}">
+      <strong>${text(item.name)}</strong><span class="meta-text">${count} ${unit}</span>
+      ${brand ? '' : previousSet(item.id)}
+      ${!brand && item.note ? `<span class="note">${text(item.note)}</span>` : ''}
+    </button>
+    ${editing ? `<div class="reorder-controls">
+      <button class="danger" data-action="delete-${type}" data-id="${id}" aria-label="Verwijder ${attr(item.name)}">${icon.trash}</button>
+      <button data-action="move-${type}-up" data-id="${id}" ${index === 0 ? 'disabled' : ''} aria-label="Omhoog">${icon.up}</button>
+      <button data-action="move-${type}-down" data-id="${id}" ${index === total-1 ? 'disabled' : ''} aria-label="Omlaag">${icon.down}</button>
+    </div>` : `<span class="chevron">${icon.chevron}</span>`}
+  </div>`;
+  return renderSwipeContainer(type, item.id, content, editing);
+}
 
-  const content = `
-    <div class="list-item" role="button" tabindex="0" data-action="open-brand" data-id="${escapeAttr(brand.id)}">
-      <div class="item-leading">${safeText(buildInitials(brand.name))}</div>
-      <div class="item-body">
-        <div class="item-title">${safeText(brand.name)}</div>
-        <div class="item-subtitle">${machineCount} machine${machineCount === 1 ? '' : 's'}</div>
-      </div>
-      ${tail}
+export function renderEquipmentList(brand = state.route.screen === 'brands') {
+  const items = brand ? getVisibleBrands() : getVisibleMachines(state.route.brandId);
+  if (items.length) return `<div class="list-wrap equipment-list">${items.map((item, index) => listRow(item, index, items.length, brand)).join('')}</div>`;
+  if (state.search[brand ? 'brands' : 'machines'].trim()) {
+    return emptyState(brand ? 'Geen passende merken' : 'Geen passende apparaten', 'Probeer een andere zoekterm.');
+  }
+  return brand
+    ? emptyState('Je eerste workout begint hier', 'Voeg een merk toe en daarna de apparaten waarop je traint.', 'open-brand-create', 'Merk toevoegen')
+    : emptyState('Nog geen apparaten', 'Voeg een apparaat toe om je sets bij te houden.', 'open-machine-create', 'Apparaat toevoegen');
+}
+
+function equipmentScreen(brand) {
+  const type = brand ? 'brand' : 'machine';
+  const key = brand ? 'brands' : 'machines';
+  const search = state.search[key];
+  const open = state.searchOpen[key] || Boolean(search);
+  const prompt = brand ? 'Zoek een merk' : 'Zoek een apparaat';
+  const edit = `<button data-action="toggle-${type}-reorder" ${search ? 'disabled' : ''}>${state.reorder[key] ? 'Gereed' : 'Wijzig'}</button>`;
+  return `<section class="screen-shell">
+    <div class="screen-top">
+      ${renderHeader({
+        title: brand ? 'Workouts' : currentBrand().name,
+        showBack: !brand, onBack:'go-brands', leading: brand ? edit : '',
+        extraButtons: `${brand ? '' : edit}
+          <button data-action="open-${type}-create" aria-label="${brand ? 'Merk' : 'Apparaat'} toevoegen">${icon.plus}</button>
+          <button data-action="toggle-search" aria-expanded="${open}" aria-controls="${type}-search" aria-label="${open ? 'Sluit zoeken' : prompt}">${open ? icon.close : icon.search}</button>`,
+      })}
+      ${brand ? renderSegment(false) : ''}
+      <div class="search-drawer" ${open ? '' : 'inert'}>${renderSearch(type+'-search',prompt,search)}</div>
     </div>
-  `;
-
-  return renderSwipeContainer('brand', brand.id, content, state.reorder.brands);
+    <div class="screen-scroll" id="equipment-list">${renderEquipmentList(brand)}</div>
+  </section>`;
 }
 
 export function renderBrandsScreen() {
-  const brands = getVisibleBrands();
-  const body = brands.length
-    ? `<div class="list-wrap">${brands.map((brand, index) => renderBrandRow(brand, index, brands.length)).join('')}</div>`
-    : `
-      <section class="empty-state fade-in">
-        <div class="loading-logo">WL</div>
-        <h2>${state.search.brands ? 'No matching brands' : 'No brands yet'}</h2>
-        <p>${state.search.brands ? 'Try a different search or clear the search field.' : 'Create your first equipment brand to start organizing machines and workout sets.'}</p>
-        <div><button class="primary-btn" data-action="open-brand-create">Add brand</button></div>
-      </section>
-    `;
-
-  return `
-    <section class="screen-shell">
-      <div class="screen-top fade-in">
-        ${renderHeader({
-          title: 'Workouts',
-          subtitle: `${state.brands.length} total`,
-          extraButtons: `
-            <button class="small-btn ${state.reorder.brands ? 'active' : ''}" data-action="toggle-brand-reorder">${state.reorder.brands ? 'Done' : 'Sort'}</button>
-            <button class="round-btn primary" data-action="open-brand-create" aria-label="Add brand">${icon.plus}</button>
-          `,
-        })}
-        ${state.route.screen === 'brands' ? '<div class="training-segment"><button class="active" data-action="nav-workouts" aria-pressed="true">Apparaten</button><button data-action="training-plans" aria-pressed="false">Schema’s</button></div>' : ''}
-        <section class="toolbar">
-          <div class="search-wrap">
-            <span class="search-icon">${icon.search}</span>
-            <input aria-label="Search brands" id="brand-search" type="search" inputmode="search" autocomplete="off" placeholder="Search brands" value="${escapeAttr(state.search.brands)}" />
-          </div>
-          <div class="toolbar-row">
-            <div class="meta-text">Swipe left for edit and delete</div>
-            ${state.reorder.brands ? '<div class="helper-text">Use arrows to reorder</div>' : ''}
-          </div>
-        </section>
-      </div>
-      <div class="screen-scroll">${body}</div>
-    </section>
-  `;
-}
-
-function renderMachineRow(machine, index, total) {
-  const count = setCountByMachine(machine.id);
-  const previous = state.lastSets.get(machine.id);
-  const tail = state.reorder.machines
-    ? `<div class="reorder-controls">
-        <button data-action="move-machine-up" data-id="${escapeAttr(machine.id)}" ${index === 0 ? 'disabled' : ''} aria-label="Move up">${icon.up}</button>
-        <button data-action="move-machine-down" data-id="${escapeAttr(machine.id)}" ${index === total - 1 ? 'disabled' : ''} aria-label="Move down">${icon.down}</button>
-      </div>`
-    : `<div class="item-tail"><span>${count} set${count === 1 ? '' : 's'}</span><button class="row-actions-toggle" data-swipe-menu aria-label="Edit or delete">⋯</button></div>`;
-
-  const content = `
-    <div class="list-item" role="button" tabindex="0" data-action="open-machine" data-id="${escapeAttr(machine.id)}">
-      <div class="item-leading">${safeText(buildInitials(machine.name))}</div>
-      <div class="item-body">
-        <div class="item-title">${safeText(machine.name)}</div>
-        <div class="item-subtitle">${count} logged set${count === 1 ? '' : 's'}</div>
-        ${previous ? `<div class="item-subtitle">Vorige set: ${safeText(formatWeight(previous.weight))} kg × ${safeText(previous.reps)}</div>` : '<div class="item-subtitle">Nog geen set opgeslagen</div>'}
-        ${machine.note ? `<div class="item-note-preview">${safeText(previewText(machine.note, 64))}</div>` : ''}
-      </div>
-      ${tail}
-    </div>
-  `;
-
-  return renderSwipeContainer('machine', machine.id, content, state.reorder.machines);
+  return equipmentScreen(true);
 }
 
 export function renderMachinesScreen() {
-  const brand = currentBrand();
-  if (!brand) {
-    return `
-      <section class="screen-shell">
-        <div class="screen-top fade-in">
-          ${renderHeader({ title: 'Machines', showBack: true, onBack: 'go-brands' })}
-        </div>
-        <div class="screen-scroll">
-          <section class="empty-state"><h2>Brand not found</h2><p>The selected brand no longer exists.</p></section>
-        </div>
-      </section>
-    `;
-  }
-  const brandMachineCount = state.machines.filter((machine) => machine.brandId === brand.id).length;
-  const machines = getVisibleMachines(brand.id);
-  const body = machines.length
-    ? `<div class="list-wrap">${machines.map((machine, index) => renderMachineRow(machine, index, machines.length)).join('')}</div>`
-    : `
-      <section class="empty-state fade-in">
-        <div class="loading-logo">${safeText(buildInitials(brand.name))}</div>
-        <h2>${state.search.machines ? 'No matching machines' : 'No machines yet'}</h2>
-        <p>${state.search.machines ? 'Try a different search or clear the search field.' : `Add equipment under ${safeText(brand.name)} to keep your workout history organized.`}</p>
-        <div><button class="primary-btn" data-action="open-machine-create">Add machine</button></div>
-      </section>
-    `;
-
-  return `
-    <section class="screen-shell">
-      <div class="screen-top fade-in">
-        ${renderHeader({
-          title: brand.name,
-          subtitle: `${brandMachineCount} machine${brandMachineCount === 1 ? '' : 's'}`,
-          showBack: true,
-          onBack: 'go-brands',
-          extraButtons: `
-            <button class="small-btn ${state.reorder.machines ? 'active' : ''}" data-action="toggle-machine-reorder">${state.reorder.machines ? 'Done' : 'Sort'}</button>
-            <button class="round-btn primary" data-action="open-machine-create" aria-label="Add machine">${icon.plus}</button>
-          `,
-        })}
-        ${state.route.screen === 'brands' ? '<div class="training-segment"><button class="active" data-action="nav-workouts" aria-pressed="true">Apparaten</button><button data-action="training-plans" aria-pressed="false">Schema’s</button></div>' : ''}
-        <section class="toolbar">
-          <div class="search-wrap">
-            <span class="search-icon">${icon.search}</span>
-            <input aria-label="Search machines" id="machine-search" type="search" inputmode="search" autocomplete="off" placeholder="Search machines" value="${escapeAttr(state.search.machines)}" />
-          </div>
-          <div class="toolbar-row">
-            <div class="meta-text">Swipe left for edit and delete</div>
-            ${state.reorder.machines ? '<div class="helper-text">Use arrows to reorder</div>' : ''}
-          </div>
-        </section>
-      </div>
-      <div class="screen-scroll">${body}</div>
-    </section>
-  `;
+  if (currentBrand()) return equipmentScreen(false);
+  return `<section class="screen-shell">${renderHeader({ title:'Apparaten', showBack:true, onBack:'go-brands' })}
+    <div class="screen-scroll">${emptyState('Merk verwijderd', 'Ga terug om een ander merk te kiezen.')}</div></section>`;
 }
 
-function renderChartCard(machineId) {
-  const chartSeriesMode = state.preferences.chartSeriesMode;
-  const metric = chartSeriesModeMetric(chartSeriesMode);
-  const series = chartSeries(machineId, metric);
-  return `
-    <section class="chart-card slide-up">
-      <div class="chart-meta">
-        <span>${safeText(CHART_SERIES_OPTIONS[chartSeriesMode])}</span>
-        <span>${series.length} point${series.length === 1 ? '' : 's'}</span>
-      </div>
-      <label class="chart-series-picker">
-        <span>Graph view</span>
+function chart(machineId) {
+  const mode = state.preferences.chartSeriesMode;
+  const series = chartSeries(machineId, chartSeriesModeMetric(mode));
+  return `<section><h2 class="section-title">Voortgang</h2>
+    <div class="list-wrap">
+      <label class="value-row">Grafiek
         <select data-action="set-chart-series-mode">
-          <option value="e1rmMax" ${chartSeriesMode === 'e1rmMax' ? 'selected' : ''}>Best e1RM</option>
-          <option value="volumeMax" ${chartSeriesMode === 'volumeMax' ? 'selected' : ''}>Top volume</option>
-          <option value="set1" ${chartSeriesMode === 'set1' ? 'selected' : ''}>Set 1</option>
-          <option value="set2" ${chartSeriesMode === 'set2' ? 'selected' : ''}>Set 2</option>
-          <option value="set3" ${chartSeriesMode === 'set3' ? 'selected' : ''}>Set 3</option>
+          ${Object.entries(CHART_SERIES_OPTIONS).map(([id,label]) => `<option value="${id}" ${id === mode ? 'selected' : ''}>${label}</option>`).join('')}
         </select>
       </label>
-      <div class="chart-shell">
-        ${series.length ? buildChartSvg(series) : '<div class="chart-empty">Add a few sets to see your progression over time.</div>'}
-      </div>
-    </section>
-  `;
-}
-
-function renderSetRow(entry, setNumber, isPersonalRecord) {
-  const optional = [];
-  const rpe = String(entry.rpe ?? '').trim();
-  if (rpe) optional.push(`<div class="tag-chip">RPE ${safeText(rpe)}</div>`);
-  if (entry.notes) optional.push(`<div class="tag-chip">${safeText(entry.notes)}</div>`);
-  const showsVolume = chartSeriesModeMetric(state.preferences.chartSeriesMode) === 'volume';
-  const metricLabel = showsVolume ? 'Volume' : 'e1RM';
-  const metricValue = formatWeight(showsVolume
-    ? Number(entry.weight) * Number(entry.reps)
-    : estimateE1rm(Number(entry.weight), Number(entry.reps)));
-
-  const content = `
-    <div class="list-item set-card compact-set-card">
-      <div class="set-card-top compact">
-        <div>
-          <div class="set-name">Set ${setNumber}</div>
-          <div class="item-subtitle">${safeText(formatTime(entry.loggedAt))}</div>
-        </div>
-        <div class="set-pr-slot">
-          ${isPersonalRecord ? '<span class="set-pr-trophy" role="img" aria-label="e1RM personal record">🏆</span>' : ''}
-        </div>
-        <div class="set-summary" aria-label="Set summary">
-          <div class="set-summary-item set-summary-box">
-            <span class="set-summary-label">Weight</span>
-            <strong>${safeText(entry.weight)} kg</strong>
-          </div>
-          <div class="set-summary-item set-summary-box">
-            <span class="set-summary-label">Reps</span>
-            <strong>${safeText(entry.reps)}</strong>
-          </div>
-          <div class="set-summary-item set-summary-box">
-            <span class="set-summary-label">${metricLabel}</span>
-            <strong>${safeText(metricValue)} kg</strong>
-          </div>
-        </div>
-      </div>
-      ${optional.length ? `<div class="optional-row">${optional.join('')}</div>` : ''}
+      <div class="chart-shell">${buildChartSvg(series, CHART_SERIES_OPTIONS[mode])}</div>
     </div>
-  `;
-
-  return renderSwipeContainer('set', entry.id, content, false, {
-    label: `Set ${setNumber}, ${entry.weight} kilograms, ${entry.reps} repetitions, ${metricLabel} ${metricValue} kilograms`,
-  });
+  </section>`;
 }
 
-function renderDateGroup(group, personalRecordIds) {
-  return `
-    <section class="date-group slide-up">
-      <div class="date-heading">
-        <h3>${safeText(group.displayDate)}</h3>
-        <div class="muted">${group.items.length} set${group.items.length === 1 ? '' : 's'}</div>
-      </div>
-      <div class="set-stack">
-        ${group.items.map((entry, index) => renderSetRow(
-          entry,
-          index + 1,
-          personalRecordIds.has(entry.id),
-        )).join('')}
-      </div>
-    </section>
-  `;
+function setRow(entry, number, record) {
+  const weight = Number(entry.weight), reps = Number(entry.reps);
+  const volume = state.preferences.chartSeriesMode === 'volumeMax';
+  const metric = volume ? weight * reps : estimateE1rm(weight, reps);
+  const content = `<button class="set-card" data-action="edit-set" data-id="${attr(entry.id)}">
+    <span class="set-line meta-text">Set ${number}<small>${text(formatTime(entry.loggedAt))}</small></span>
+    <span class="set-line">
+      <strong>${displayWeight(weight)} kg × ${text(entry.reps)}</strong>
+      <small>${displayWeight(metric)} kg ${volume ? 'volume' : 'e1RM'}</small>
+    </span>
+    ${record ? `<small class="record">${icon.trophy}Persoonlijk record · e1RM</small>` : ''}
+    ${String(entry.rpe ?? '').trim() ? `<small>RPE ${displayWeight(entry.rpe)}</small>` : ''}
+    ${entry.notes ? `<span class="meta-text">${text(entry.notes)}</span>` : ''}
+  </button>`;
+  return renderSwipeContainer('set', entry.id, content);
 }
 
 export function renderMachineDetailScreen() {
   const machine = currentMachine();
-  const brand = currentBrand();
-  if (!machine || !brand) {
-    return `
-      <section class="screen-shell">
-        <div class="screen-top fade-in">
-          ${renderHeader({ title: 'Workout History', showBack: true, onBack: 'go-machines' })}
-        </div>
-        <div class="screen-scroll">
-          <section class="empty-state"><h2>Machine not found</h2><p>The selected machine no longer exists.</p></section>
-        </div>
-      </section>
-    `;
-  }
-  const groups = groupedSets(machine.id);
-  const personalRecordIds = e1rmPrSetIds(machine.id);
-  return `
-    <section class="screen-shell">
-      <div class="screen-top fade-in">
-        ${renderHeader({
-          title: machine.name,
-          subtitle: brand.name,
-          showBack: true,
-          onBack: 'go-machines',
-          extraButtons: `<button class="round-btn primary" data-action="open-set-create" aria-label="Add set">${icon.plus}</button>`,
-        })}
-      </div>
-      <div class="screen-scroll">
-        <div class="detail-stack fade-in">
-          ${machine.note ? `
-            <section class="machine-note-card slide-up">
-              <div class="machine-note-label">Machine note</div>
-              <div class="machine-note-text">${safeText(machine.note)}</div>
-            </section>
-          ` : ''}
-          ${renderChartCard(machine.id)}
-          ${groups.length
-            ? groups.map((group) => renderDateGroup(group, personalRecordIds)).join('')
-            : `
-              <section class="empty-state">
-                <div class="loading-logo">${safeText(buildInitials(machine.name))}</div>
-                <h2>No sets logged yet</h2>
-                <p>Track weight and reps to build a progression chart and workout history.</p>
-                <div><button class="primary-btn" data-action="open-set-create">Add set</button></div>
-              </section>
-            `
-          }
-        </div>
-      </div>
-    </section>
-  `;
+  const valid = machine && currentBrand();
+  const groups = valid ? groupedSets(machine.id) : [];
+  const records = valid ? e1rmPrSetIds(machine.id) : new Set();
+  return `<section class="screen-shell">
+    ${renderHeader({ title: machine?.name || 'Trainingshistorie', showBack:true, onBack:'go-machines',
+      extraButtons: valid ? '<button data-action="open-set-create">Log set</button>' : '' })}
+    <div class="screen-scroll grouped">
+      ${!valid ? emptyState('Apparaat verwijderd', 'Ga terug om een ander apparaat te kiezen.') : `
+        ${machine.note ? `<section><h2 class="section-title">Apparaatnotitie</h2><p class="list-wrap text-row">${text(machine.note)}</p></section>` : ''}
+        ${chart(machine.id)}
+        ${groups.length ? groups.map(group => `<section>
+          <h2 class="section-title">${text(group.displayDate)}</h2>
+          <div class="list-wrap">${group.items.map((entry,i) => setRow(entry, i+1, records.has(entry.id))).join('')}</div>
+        </section>`).join('') : emptyState('Nog geen sets', 'Log gewicht en herhalingen om je voortgang te volgen.')}
+        <div class="list-wrap"><button class="action-row" data-action="open-set-create">Log set</button></div>`}
+    </div>
+  </section>`;
 }

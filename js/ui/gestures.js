@@ -76,7 +76,7 @@ export function wireSwipeRows() {
       hasVerticalIntent = false;
       startX = touch.clientX;
       startY = touch.clientY;
-      const match = /translateX\((-?\d+)px\)/.exec(track.style.transform || 'translateX(0px)');
+      const match = /translateX\((-?[\d.]+)px\)/.exec(track.style.transform || 'translateX(0px)');
       startTranslate = match ? Number(match[1]) : 0;
     };
 
@@ -108,7 +108,7 @@ export function wireSwipeRows() {
     const onTouchEnd = () => {
       if (!isDragging || activeTrack !== track) return;
       if (hasHorizontalIntent) {
-        const match = /translateX\((-?\d+)px\)/.exec(track.style.transform || 'translateX(0px)');
+        const match = /translateX\((-?[\d.]+)px\)/.exec(track.style.transform || 'translateX(0px)');
         const current = match ? Number(match[1]) : 0;
         setOpenTrack(track, current < -(actionWidth * 0.4), actionWidth);
       }
@@ -125,6 +125,7 @@ export function wireSwipeRows() {
     };
 
     const onRowClickCapture = (event) => {
+      if (event.target.closest('.swipe-actions')) return;
       if (suppressTrackClick) {
         suppressTrackClick = false;
         clearTimeout(suppressClickTimer);
@@ -140,7 +141,7 @@ export function wireSwipeRows() {
         return;
       }
       if (!track.contains(event.target)) return;
-      if (!canToggleOnClick) return;
+      if (!canToggleOnClick && !row.classList.contains('is-open')) return;
       event.preventDefault();
       event.stopPropagation();
       setOpenTrack(track, !row.classList.contains('is-open'), actionWidth);
@@ -169,6 +170,11 @@ export function wireSwipeRows() {
       track.focus({ preventScroll: true });
     };
 
+    row.addEventListener('contextmenu', event => {
+      if (!track.contains(event.target)) return;
+      event.preventDefault();
+      setOpenTrack(track, true, actionWidth);
+    });
     row.addEventListener('touchstart', onTouchStart, { passive: true });
     row.addEventListener('touchmove', onTouchMove, { passive: true });
     row.addEventListener('touchend', onTouchEnd, { passive: true });

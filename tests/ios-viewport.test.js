@@ -23,9 +23,9 @@ test('standalone layout uses the WebKit full-height fallback', async () => {
 });
 
 test('browser and launch surfaces match the page bottom color', () => {
-  assert.match(index, /name="theme-color" content="#090a0d"/);
-  assert.equal(manifest.background_color, '#090a0d');
-  assert.equal(manifest.theme_color, '#090a0d');
+  assert.match(index, /name="theme-color" content="#0b0b0f"/);
+  assert.equal(manifest.background_color, '#0b0b0f');
+  assert.equal(manifest.theme_color, '#0b0b0f');
   assert.equal(manifest.display, 'standalone');
 });
 
